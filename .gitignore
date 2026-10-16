@@ -42,3 +42,8 @@ logs/
 # Node / TypeScript
 node_modules/
 dist/
+
+# Local frontend config
+frontend/.env
+frontend/.env.*
+!frontend/.env.example

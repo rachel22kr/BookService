@@ -36,8 +36,8 @@ async function main() {
   const app = express();
   app.disable("x-powered-by");
 
-  // 자동 마이그레이션
-  await migrate(db);
+  // 기존 기본 동작 유지. 검증/운영에서 스키마 변경 없이 시작할 때만 명시적으로 건너뜀.
+  if (process.env.SKIP_DB_MIGRATIONS !== "true") await migrate(db);
 
   app.use(cors());
 
