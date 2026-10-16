@@ -1,0 +1,120 @@
+// Swashbuckle(AddSwaggerGen) 대체 - OpenAPI 문서
+// /swagger 에서 UI, /swagger/v1/swagger.json 에서 문서 확인
+
+const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+const arrayOf = (name: string) => ({ type: "array", items: ref(name) });
+const json = (schema: object) => ({ content: { "application/json": { schema } } });
+const ok = (schema?: object) => ({ 200: schema ? { description: "OK", ...json(schema) } : { description: "OK" } });
+const intQuery = (name: string, def?: number) => ({
+  name, in: "query", schema: { type: "integer", format: "int32", ...(def !== undefined ? { default: def } : {}) },
+});
+const strQuery = (name: string, required = false) => ({ name, in: "query", required, schema: { type: "string" } });
+const bookIdPath = { name: "bookId", in: "path", required: true, schema: { type: "integer", format: "int32" } };
+
+const str = { type: "string" };
+const strNull = { type: "string", nullable: true };
+const int = { type: "integer", format: "int32" };
+const date = { type: "string", format: "date-time" };
+
+export const swaggerDocument = {
+  openapi: "3.0.1",
+  info: { title: "MemoApp", version: "1.0" },
+  paths: {
+    "/api/Auth/register": {
+      post: { tags: ["Auth"], requestBody: json(ref("SignupDto")), responses: ok(ref("AuthResponse")) },
+    },
+    "/api/Auth/login": {
+      post: { tags: ["Auth"], requestBody: json(ref("LoginDto")), responses: ok(ref("AuthResponse")) },
+    },
+    "/api/Library": {
+      get: {
+        tags: ["Library"],
+        parameters: [strQuery("SearchKeyword"), strQuery("SortBy")],
+        responses: ok(arrayOf("BookDto")),
+      },
+    },
+    "/api/Library/search": {
+      get: { tags: ["Library"], parameters: [strQuery("keyword", true)], responses: ok(arrayOf("BookSearchResultDto")) },
+    },
+    "/api/Library/lookup": {
+      get: { tags: ["Library"], parameters: [strQuery("isbn", true)], responses: ok(ref("BookSearchResultDto")) },
+    },
+    "/api/mybooks": {
+      get: { tags: ["MyBook"], responses: ok(arrayOf("MyBookDto")) },
+      post: { tags: ["MyBook"], requestBody: json(ref("AddMyBookDto")), responses: ok(ref("MyBookDto")) },
+    },
+    "/api/mybooks/{bookId}": {
+      delete: { tags: ["MyBook"], parameters: [bookIdPath], responses: { 204: { description: "No Content" } } },
+    },
+    "/api/mybooks/{bookId}/page": {
+      patch: {
+        tags: ["MyBook"],
+        parameters: [bookIdPath],
+        requestBody: json(ref("UpdatePageDto")),
+        responses: ok(ref("MyBookDto")),
+      },
+    },
+    "/api/Review": {
+      post: { tags: ["Review"], requestBody: json(ref("CreateReviewDto")), responses: ok(ref("ReviewDto")) },
+    },
+    "/api/Review/near": {
+      get: {
+        tags: ["Review"],
+        parameters: [intQuery("BookId"), intQuery("CurrentPage"), intQuery("take", 5)],
+        responses: ok(arrayOf("ReviewDto")),
+      },
+    },
+    "/api/Review/closest": {
+      get: { tags: ["Review"], parameters: [intQuery("BookId"), intQuery("CurrentPage")], responses: ok(ref("ReviewDto")) },
+    },
+    "/api/Review/timeline": {
+      get: { tags: ["Review"], parameters: [intQuery("BookId"), intQuery("CurrentPage")], responses: ok(arrayOf("ReviewDto")) },
+    },
+    "/api/Review/mine": {
+      get: { tags: ["Review"], responses: ok(arrayOf("MyReviewDto")) },
+    },
+  },
+  components: {
+    schemas: {
+      SignupDto: { type: "object", properties: { name: str, email: str, password: str, passwordConfirm: str } },
+      LoginDto: { type: "object", properties: { email: str, password: str } },
+      UserDto: { type: "object", properties: { id: int, name: str, email: str, createdAt: date } },
+      AuthResponse: { type: "object", properties: { user: ref("UserDto"), accessToken: str } },
+      BookDto: { type: "object", properties: { id: int, title: str, author: str, totalPages: int, createdAt: date } },
+      BookSearchResultDto: {
+        type: "object",
+        properties: { title: str, author: str, publisher: str, totalPages: int, isbn13: str, cover: str },
+      },
+      AddMyBookDto: { type: "object", properties: { isbn13: str } },
+      UpdatePageDto: { type: "object", properties: { currentPage: int } },
+      MyBookDto: {
+        type: "object",
+        properties: {
+          bookId: int, title: str, author: str, totalPages: int, cover: strNull,
+          publisher: strNull, isbn13: strNull, currentPage: int, addedAt: date,
+        },
+      },
+      CreateReviewDto: { type: "object", properties: { bookId: int, page: int, content: str } },
+      ReviewDto: {
+        type: "object",
+        properties: { id: int, bookId: int, writerId: int, page: int, content: str, createdAt: date },
+      },
+      MyReviewDto: {
+        type: "object",
+        properties: { id: int, bookId: int, bookTitle: str, cover: strNull, page: int, content: str, createdAt: date },
+      },
+    },
+    // Swagger에 Bearer 인증 입력란 추가
+    securitySchemes: {
+      Bearer: {
+        type: "http",
+        scheme: "bearer",
+        bearerFormat: "JWT",
+        in: "header",
+        name: "Authorization",
+        description: "JWT 토큰을 입력하세요. (Bearer 접두사 자동 추가됨)",
+      },
+    },
+  },
+  security: [{ Bearer: [] }],
+};

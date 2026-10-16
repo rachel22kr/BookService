@@ -1,0 +1,135 @@
+import { Pool, PoolConfig } from "pg";
+import { migrations } from "../Migrations";
+
+// EF Core AppDbContext 대체 (PostgreSQL 커넥션 풀 + 컬럼 매핑)
+// 테이블/컬럼명은 EF가 만든 그대로 ("Users", "Books", "Reviews", "UserBooks")
+
+export const BOOK_COLUMNS = `
+  "Id" AS id, "Title" AS title, "Author" AS author, "TotalPages" AS "totalPages",
+  "Isbn13" AS isbn13, "Publisher" AS publisher, "Cover" AS cover,
+  "Description" AS description, "CreatedAt" AS "createdAt"`;
+
+export const USER_COLUMNS = `
+  "Id" AS id, "Name" AS name, "Email" AS email,
+  "PasswordHash" AS "passwordHash", "CreatedAt" AS "createdAt"`;
+
+export const REVIEW_COLUMNS = `
+  "Id" AS id, "BookId" AS "bookId", "WriterId" AS "writerId",
+  "Page" AS page, "Content" AS content, "CreatedAt" AS "createdAt"`;
+
+export const USER_BOOK_COLUMNS = `
+  "Id" AS id, "UserId" AS "userId", "BookId" AS "bookId",
+  "CurrentPage" AS "currentPage", "AddedAt" AS "addedAt"`;
+
+// Npgsql 형식("Host=...;Database=...;Username=...;Password=...") 또는 postgres:// URL 파싱
+export function parseConnectionString(connectionString: string): PoolConfig {
+  if (/^postgres(ql)?:\/\//i.test(connectionString)) {
+    return { connectionString };
+  }
+
+  const config: PoolConfig = {};
+  let sslMode: string | undefined;
+  let trustServerCertificate = false;
+
+  for (const part of connectionString.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx < 0) continue;
+    const key = part.slice(0, idx).trim().toLowerCase().replace(/\s+/g, " ");
+    const value = part.slice(idx + 1).trim();
+
+    switch (key) {
+      case "host":
+      case "server":
+        config.host = value;
+        break;
+      case "port":
+        config.port = Number(value);
+        break;
+      case "database":
+      case "db":
+        config.database = value;
+        break;
+      case "username":
+      case "user id":
+      case "userid":
+      case "user":
+        config.user = value;
+        break;
+      case "password":
+      case "pwd":
+        config.password = value;
+        break;
+      case "ssl mode":
+      case "sslmode":
+        sslMode = value.toLowerCase();
+        break;
+      case "trust server certificate":
+      case "trustservercertificate":
+        trustServerCertificate = value.toLowerCase() === "true";
+        break;
+      case "maximum pool size":
+        config.max = Number(value);
+        break;
+      case "search path":
+      case "searchpath":
+        config.options = `-c search_path=${value}`;
+        break;
+    }
+  }
+
+  if (sslMode && sslMode !== "disable") {
+    config.ssl =
+      sslMode === "verifyfull" || sslMode === "verify-full" || sslMode === "verifyca"
+        ? { rejectUnauthorized: !trustServerCertificate }
+        : { rejectUnauthorized: false };
+  }
+
+  return config;
+}
+
+export type AppDbContext = Pool;
+
+export function createDbContext(connectionString: string): AppDbContext {
+  return new Pool(parseConnectionString(connectionString));
+}
+
+// db.Database.Migrate() 대체
+// __EFMigrationsHistory 테이블을 그대로 사용하므로 기존 EF로 만든 DB와 호환됨
+export async function migrate(db: AppDbContext): Promise<void> {
+  const client = await db.connect();
+  try {
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS "__EFMigrationsHistory" (
+        "MigrationId" character varying(150) NOT NULL,
+        "ProductVersion" character varying(32) NOT NULL,
+        CONSTRAINT "PK___EFMigrationsHistory" PRIMARY KEY ("MigrationId")
+      );`);
+
+    const applied = await client.query<{ MigrationId: string }>(
+      `SELECT "MigrationId" FROM "__EFMigrationsHistory"`
+    );
+    const appliedIds = new Set(applied.rows.map((r) => r.MigrationId));
+
+    for (const migration of migrations) {
+      if (appliedIds.has(migration.id)) continue;
+
+      console.log(`Applying migration '${migration.id}'.`);
+      await client.query("BEGIN");
+      try {
+        for (const sql of migration.up) {
+          await client.query(sql);
+        }
+        await client.query(
+          `INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion") VALUES ($1, $2)`,
+          [migration.id, "8.0.0"]
+        );
+        await client.query("COMMIT");
+      } catch (err) {
+        await client.query("ROLLBACK");
+        throw err;
+      }
+    }
+  } finally {
+    client.release();
+  }
+}

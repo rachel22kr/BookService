@@ -31,7 +31,23 @@
 ---
 
 ## 4. 기술 스택 (Tech Stack)
-* Language 및 Platform: C# 기반 윈도우 애플리케이션 개발
-* Database: 데이터베이스 연동을 통한 도서 및 리뷰 데이터 CRUD 구현
+* Language 및 Platform: C# 기반 윈도우 애플리케이션 개발 (WinForms 클라이언트)
+* Backend: TypeScript + Node.js (Express), JWT 인증
+* Database: PostgreSQL 연동을 통한 도서 및 리뷰 데이터 CRUD 구현
 * Data Handling: 객체 지향적 구조를 기반으로 한 효율적인 데이터 관리
 * UI: 직관적인 검색 및 입력 인터페이스 구성
+
+---
+
+### 백엔드 실행 방법
+Node.js 20 이상과 PostgreSQL이 필요합니다. 설정은 `appsettings.json`에서 읽고, 환경변수(`ConnectionStrings__DefaultConnection`, `Jwt__Key`, `Aladin__TtbKey`, `PORT`)로 덮어쓸 수 있습니다.
+
+```bash
+npm install
+npm run dev      # 개발 서버 (코드 변경 시 자동 재시작)
+npm run build    # dist/ 로 컴파일
+npm start        # 컴파일된 서버 실행 (기본 포트 8080)
+```
+
+* 서버 시작 시 DB 마이그레이션이 자동 적용됩니다 (`src/Migrations`, 기존 `__EFMigrationsHistory` 테이블과 호환).
+* API 문서: `http://localhost:8080/swagger`

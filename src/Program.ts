@@ -1,0 +1,76 @@
+import path from "path";
+import express, { NextFunction, Request, Response } from "express";
+import cors from "cors";
+import swaggerUi from "swagger-ui-express";
+import { configuration } from "./Common/Configuration";
+import { createAuthentication } from "./Common/Http/Authentication";
+import { ModelBindingError, sendProblem } from "./Common/Http/ModelBinding";
+import { createDbContext, migrate } from "./Data/AppDbContext";
+import { AuthService } from "./auth/Services/AuthService";
+import { AuthController } from "./auth/Controllers/AuthController";
+import { BookService } from "./books/Services/BookService";
+import { MyBookService } from "./books/Services/MyBookService";
+import { LibraryController } from "./books/Controllers/LibraryController";
+import { MyBookController } from "./books/Controllers/MyBookController";
+import { ReviewService } from "./reviews/Services/ReviewService";
+import { ReviewController } from "./reviews/Controllers/ReviewController";
+import { swaggerDocument } from "./Swagger";
+
+async function main() {
+  // 1. DB 연결 (PostgreSQL)
+  const connectionString = configuration.getConnectionString("DefaultConnection");
+  if (!connectionString) throw new Error("ConnectionStrings:DefaultConnection이 설정되지 않았습니다.");
+  const db = createDbContext(connectionString);
+
+  // 2. 서비스 등록 (의존성 주입)
+  const authService = new AuthService(db, configuration);
+  const bookService = new BookService(db, configuration);
+  const myBookService = new MyBookService(db, bookService);
+  const reviewService = new ReviewService(db);
+
+  // 3. JWT 인증
+  const jwtKey = configuration.get("Jwt:Key");
+  if (!jwtKey) throw new Error("Jwt:Key가 설정되지 않았습니다.");
+  const { authenticate, authorize } = createAuthentication(jwtKey);
+
+  const app = express();
+  app.disable("x-powered-by");
+
+  // 자동 마이그레이션
+  await migrate(db);
+
+  app.use(cors());
+
+  // UseDefaultFiles + UseStaticFiles
+  app.use(express.static(path.resolve(process.cwd(), "wwwroot")));
+
+  // 4. Swagger
+  app.get("/swagger/v1/swagger.json", (_req, res) => res.json(swaggerDocument));
+  app.use("/swagger", swaggerUi.serve, swaggerUi.setup(swaggerDocument));
+
+  app.use(express.json({ strict: false }));
+  app.use(authenticate);
+
+  app.use("/api/auth", AuthController(authService));
+  app.use("/api/library", LibraryController(bookService));
+  app.use("/api/mybooks", MyBookController(myBookService, authorize));
+  app.use("/api/review", ReviewController(reviewService, authorize));
+
+  // 잘못된 JSON 본문 → ProblemDetails
+  app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (err && typeof err === "object" && (err as { type?: string }).type === "entity.parse.failed") {
+      return sendProblem(res, new ModelBindingError({ $: ["The JSON value could not be converted."] }));
+    }
+    next(err);
+  });
+
+  const port = Number(process.env.PORT ?? 8080);
+  app.listen(port, () => {
+    console.log(`Now listening on: http://localhost:${port}`);
+  });
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

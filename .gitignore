@@ -38,3 +38,7 @@ appsettings.Local.json
 # Logs
 *.log
 logs/
+
+# Node / TypeScript
+node_modules/
+dist/

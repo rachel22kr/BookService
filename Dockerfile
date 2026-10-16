@@ -1,19 +1,27 @@
 # ===== Build stage =====
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+FROM node:22-alpine AS build
 WORKDIR /src
 
-COPY MemoApp.csproj ./
-RUN dotnet restore MemoApp.csproj
+COPY package.json package-lock.json ./
+RUN npm ci
 
-COPY . .
-RUN dotnet publish MemoApp.csproj -c Release -o /app/publish --no-restore
+COPY tsconfig.json ./
+COPY src ./src
+RUN npm run build
 
 # ===== Runtime stage =====
-FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
+FROM node:22-alpine AS runtime
 WORKDIR /app
-COPY --from=build /app/publish .
+ENV NODE_ENV=production
 
-# Render injects $PORT; bind to it
-ENV ASPNETCORE_URLS=http://+:${PORT:-8080}
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
 
-ENTRYPOINT ["dotnet", "MemoApp.dll"]
+COPY --from=build /src/dist ./dist
+COPY appsettings.json ./
+COPY wwwroot ./wwwroot
+
+# Render injects $PORT; server binds to it (default 8080)
+EXPOSE 8080
+
+ENTRYPOINT ["node", "dist/Program.js"]
