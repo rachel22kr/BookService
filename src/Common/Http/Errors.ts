@@ -22,6 +22,13 @@ export class UnauthorizedAccessError extends Error {
   }
 }
 
+export class TooManyRequestsError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TooManyRequestsError";
+  }
+}
+
 export function errorMessage(ex: unknown): string {
   return ex instanceof Error ? ex.message : String(ex);
 }

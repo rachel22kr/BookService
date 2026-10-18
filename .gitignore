@@ -42,3 +42,6 @@ logs/
 # Node / TypeScript
 node_modules/
 dist/
+
+# 환경변수 (비밀값)
+.env

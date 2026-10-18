@@ -26,6 +26,23 @@ export const swaggerDocument = {
     "/api/Auth/login": {
       post: { tags: ["Auth"], requestBody: json(ref("LoginDto")), responses: ok(ref("AuthResponse")) },
     },
+    "/api/auth/email/send-code": {
+      post: { tags: ["Auth"], requestBody: json(ref("SendCodeDto")), responses: ok(ref("SendCodeResponse")) },
+    },
+    "/api/auth/email/verify": {
+      post: { tags: ["Auth"], requestBody: json(ref("VerifyCodeDto")), responses: ok(ref("MessageResponse")) },
+    },
+    "/api/auth/oauth/google/start": {
+      get: {
+        tags: ["Auth"],
+        description: "브라우저로 여는 주소. Google 로그인 후 redirect_uri(루프백)로 ?code=&state= 를 붙여 돌아감",
+        parameters: [strQuery("redirect_uri", true), strQuery("state")],
+        responses: { 302: { description: "Google 로그인 페이지로 이동" } },
+      },
+    },
+    "/api/auth/oauth/exchange": {
+      post: { tags: ["Auth"], requestBody: json(ref("OAuthExchangeDto")), responses: ok(ref("AuthResponse")) },
+    },
     "/api/Library": {
       get: {
         tags: ["Library"],
@@ -78,6 +95,11 @@ export const swaggerDocument = {
     schemas: {
       SignupDto: { type: "object", properties: { name: str, email: str, password: str, passwordConfirm: str } },
       LoginDto: { type: "object", properties: { email: str, password: str } },
+      SendCodeDto: { type: "object", properties: { email: str } },
+      VerifyCodeDto: { type: "object", properties: { email: str, code: str } },
+      OAuthExchangeDto: { type: "object", properties: { code: str } },
+      MessageResponse: { type: "object", properties: { message: str } },
+      SendCodeResponse: { type: "object", properties: { message: str, expiresInSeconds: int } },
       UserDto: { type: "object", properties: { id: int, name: str, email: str, createdAt: date } },
       AuthResponse: { type: "object", properties: { user: ref("UserDto"), accessToken: str } },
       BookDto: { type: "object", properties: { id: int, title: str, author: str, totalPages: int, createdAt: date } },

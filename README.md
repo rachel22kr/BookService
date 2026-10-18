@@ -40,9 +40,11 @@
 ---
 
 ### 백엔드 실행 방법
-Node.js 20 이상과 PostgreSQL이 필요합니다. 설정은 `appsettings.json`에서 읽고, 환경변수(`ConnectionStrings__DefaultConnection`, `Jwt__Key`, `Aladin__TtbKey`, `PORT`)로 덮어쓸 수 있습니다.
+Node.js 20.12 이상과 PostgreSQL이 필요합니다. 설정은 모두 환경변수로 받습니다 (`ConnectionStrings__DefaultConnection`, `Jwt__Key`, `Aladin__TtbKey`, `Resend__ApiKey`, `Resend__From`, `Google__ClientId`, `Google__ClientSecret`, `Google__RedirectUri`, `PORT`).
+로컬에서는 `.env.example`을 `.env`로 복사해 값을 채우면 자동으로 읽힙니다. `.env`는 git에 올라가지 않습니다. 배포 환경(Render 등)에서는 같은 이름으로 환경변수를 등록하세요.
 
 ```bash
+cp .env.example .env   # 값 채우기
 npm install
 npm run dev      # 개발 서버 (코드 변경 시 자동 재시작)
 npm run build    # dist/ 로 컴파일
@@ -51,3 +53,18 @@ npm start        # 컴파일된 서버 실행 (기본 포트 8080)
 
 * 서버 시작 시 DB 마이그레이션이 자동 적용됩니다 (`src/Migrations`, 기존 `__EFMigrationsHistory` 테이블과 호환).
 * API 문서: `http://localhost:8080/swagger`
+
+### 인증 흐름
+**이메일 회원가입** (가입 전 이메일 인증 필수)
+1. `POST /api/auth/email/send-code` `{ email }` → 6자리 코드 메일 발송 (10분 유효, 재발송은 60초 후)
+2. `POST /api/auth/email/verify` `{ email, code }` → 5회 틀리면 코드 무효
+3. 인증 후 30분 안에 `POST /api/auth/register`
+
+`Resend__ApiKey`가 없으면 메일을 보내지 않고 서버 콘솔에 코드를 출력합니다 (로컬 개발용).
+
+**Google 로그인** (데스크톱 앱용 루프백 리디렉트)
+1. 앱이 `http://127.0.0.1:<포트>/callback` 에서 대기하고, 브라우저로 `GET /api/auth/oauth/google/start?redirect_uri=http://127.0.0.1:<포트>/callback&state=<임의값>` 을 엽니다.
+2. Google 로그인 후 브라우저가 `redirect_uri?code=...&state=...` 로 돌아옵니다 (실패 시 `?error=...`). 앱은 state가 보낸 값과 같은지 확인합니다.
+3. `POST /api/auth/oauth/exchange` `{ code }` → 일반 로그인과 같은 `AuthResponse` (코드는 1회용, 1분 유효)
+
+같은 이메일로 가입된 계정이 있으면 그 계정에 연결되고, 없으면 새로 가입됩니다. Google 콘솔의 "승인된 리디렉션 URI"에 `Google__RedirectUri` 값을 등록해야 합니다.

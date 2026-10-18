@@ -8,6 +8,12 @@ import { ModelBindingError, sendProblem } from "./Common/Http/ModelBinding";
 import { createDbContext, migrate } from "./Data/AppDbContext";
 import { AuthService } from "./auth/Services/AuthService";
 import { AuthController } from "./auth/Controllers/AuthController";
+import { EmailVerificationService } from "./auth/Services/EmailVerificationService";
+import { EmailVerificationController } from "./auth/Controllers/EmailVerificationController";
+import { GoogleOAuthService } from "./auth/Services/GoogleOAuthService";
+import { OAuthStateStore } from "./auth/Services/OAuthStateStore";
+import { OAuthController } from "./auth/Controllers/OAuthController";
+import { createEmailSender } from "./Common/Mail/EmailSender";
 import { BookService } from "./books/Services/BookService";
 import { MyBookService } from "./books/Services/MyBookService";
 import { LibraryController } from "./books/Controllers/LibraryController";
@@ -19,18 +25,21 @@ import { swaggerDocument } from "./Swagger";
 async function main() {
   // 1. DB 연결 (PostgreSQL)
   const connectionString = configuration.getConnectionString("DefaultConnection");
-  if (!connectionString) throw new Error("ConnectionStrings:DefaultConnection이 설정되지 않았습니다.");
+  if (!connectionString) throw new Error("ConnectionStrings__DefaultConnection 환경변수가 설정되지 않았습니다.");
   const db = createDbContext(connectionString);
 
   // 2. 서비스 등록 (의존성 주입)
-  const authService = new AuthService(db, configuration);
+  const emailVerificationService = new EmailVerificationService(db, createEmailSender(configuration));
+  const authService = new AuthService(db, configuration, emailVerificationService);
+  const googleOAuthService = new GoogleOAuthService(configuration);
+  const oauthStateStore = new OAuthStateStore();
   const bookService = new BookService(db, configuration);
   const myBookService = new MyBookService(db, bookService);
   const reviewService = new ReviewService(db);
 
   // 3. JWT 인증
   const jwtKey = configuration.get("Jwt:Key");
-  if (!jwtKey) throw new Error("Jwt:Key가 설정되지 않았습니다.");
+  if (!jwtKey) throw new Error("Jwt__Key 환경변수가 설정되지 않았습니다.");
   const { authenticate, authorize } = createAuthentication(jwtKey);
 
   const app = express();
@@ -51,6 +60,8 @@ async function main() {
   app.use(express.json({ strict: false }));
   app.use(authenticate);
 
+  app.use("/api/auth/email", EmailVerificationController(emailVerificationService));
+  app.use("/api/auth/oauth", OAuthController(authService, googleOAuthService, oauthStateStore));
   app.use("/api/auth", AuthController(authService));
   app.use("/api/library", LibraryController(bookService));
   app.use("/api/mybooks", MyBookController(myBookService, authorize));
