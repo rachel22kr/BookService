@@ -78,16 +78,17 @@ describe('React migration', () => {
   });
 
   it('searches with Enter, adds a book, opens the shelf, and confirms removal', async () => {
+    shelf = [];
     session(); const actor = userEvent.setup(); render(<App />);
-    await screen.findByText(book.title);
-    await actor.click(screen.getByRole('button', { name: /책 검색/ }));
+    await screen.findByText(/아직 등록한 책이 없어요/);
+    await actor.click(screen.getByRole('button', { name: '+ 책 추가' }));
     await actor.type(screen.getByRole('textbox', { name: '책 제목' }), '한글 & 제목{Enter}');
     await screen.findByText('검색 도서');
     expect(calls.some(call => call.path === '/api/library/search?keyword=' + encodeURIComponent('한글 & 제목'))).toBe(true);
     await actor.click(screen.getByRole('button', { name: /내 책장에 추가/ }));
     await screen.findByText('책장에 추가됨');
     expect(calls.find(call => call.options.method === 'POST').body).toEqual({ isbn13: '9780000000000' });
-    await actor.click(screen.getByRole('button', { name: '📚 내 책장', exact: true }));
+    await actor.click(screen.getByRole('button', { name: '내 책장', exact: true }));
     await screen.findByText(book.title);
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     await actor.click(screen.getByRole('button', { name: '제거' }));
@@ -100,6 +101,10 @@ describe('React migration', () => {
 
   it('uses saved progress for spoiler limits and refreshes nearby reviews, shelf, and my reviews', async () => {
     session(); const actor = userEvent.setup(); render(<App />);
+    await screen.findByText(book.title);
+    await actor.click(screen.getByRole('button', { name: '감상 기록' }));
+    await screen.findByText('아직 작성한 감상평이 없어요.');
+    await actor.click(screen.getByRole('button', { name: '내 책장', exact: true }));
     await actor.click(await screen.findByRole('button', { name: /테스트 도서/ }));
     await screen.findByText('현재 페이지 이하 한줄평이 없어요.');
     await actor.type(screen.getByLabelText('페이지', { exact: true }), '11');
@@ -116,9 +121,14 @@ describe('React migration', () => {
     expect(screen.getByLabelText('내용').value).toBe('');
     await actor.click(screen.getByRole('button', { name: '← 책장으로' }));
     await screen.findByText('20 / 100 p');
-    await actor.click(screen.getByRole('button', { name: /내 감상평/ }));
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('20');
+    await actor.click(screen.getByRole('button', { name: '감상 기록' }));
     await screen.findByText('테스트 도서 · 11p');
     expect(screen.getByText('페이지의 감상')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '2026년 10월' })).toBeTruthy();
+    const mineRequests = calls.filter(call => call.path === '/api/review/mine');
+    expect(mineRequests).toHaveLength(2);
+    expect(mineRequests[1].options.headers.Authorization).toBe('Bearer test-token');
   });
 
   it('recovers from corrupt persisted data and expires a rejected token', async () => {

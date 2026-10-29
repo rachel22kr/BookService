@@ -26,14 +26,16 @@ export default function App() {
   const refresh = () => setRevision(value => value + 1);
   const shared = { api, revision, refresh, notify };
   return <>{!session ? <Auth api={api} onLogin={changeSession} /> :
-    <div className="app show"><aside className="sidebar"><div className="brand">Sync</div>
-      <div className="user-box"><div className="name">{session.user.name}</div><div className="email">{session.user.email}</div></div>
-      <nav className="nav" aria-label="메인 메뉴">{[['shelf', '📚 내 책장'], ['search', '🔍 책 검색'], ['myreviews', '✍️ 내 감상평']].map(([key, label]) =>
+    <div className="app show"><header className="app-header"><div className="brand">Sync</div>
+      <nav className="nav" aria-label="메인 메뉴">{[['shelf', '내 책장'], ['search', '책 검색'], ['myreviews', '감상 기록']].map(([key, label]) =>
         <button key={key} className={`nav-item ${(page === key || key === 'shelf' && page === 'reader') ? 'active' : ''}`}
           aria-current={(page === key || key === 'shelf' && page === 'reader') ? 'page' : undefined} onClick={() => setPage(key)}>{label}</button>)}
-        <button className="nav-item logout" style={{ color: 'var(--danger)' }} onClick={() => changeSession(null)}>⤴ 로그아웃</button></nav></aside>
+      </nav>
+      <div className="account"><span className="avatar" aria-hidden="true">{session.user.name.slice(0, 1)}</span>
+        <span className="account-name" title={session.user.email}>{session.user.name}</span>
+        <button className="logout" onClick={() => changeSession(null)}>로그아웃</button></div></header>
       <main className="main" key={session.user.id}>
-        {page === 'shelf' && <Shelf {...shared} openBook={selected => { setBook(selected); setPage('reader'); }} />}
+        {page === 'shelf' && <Shelf {...shared} searchBooks={() => setPage('search')} openBook={selected => { setBook(selected); setPage('reader'); }} />}
         {page === 'search' && <Search {...shared} />}
         {page === 'reader' && book && <Reader key={book.bookId} {...shared} book={book} setBook={setBook} back={() => setPage('shelf')} />}
         {page === 'myreviews' && <MyReviews {...shared} />}
