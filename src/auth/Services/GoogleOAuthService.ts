@@ -10,19 +10,45 @@ export interface SocialProfile {
   name: string;
 }
 
+function originOf(value: string): string | undefined {
+  try {
+    return new URL(value).origin;
+  } catch {
+    return undefined;
+  }
+}
+
 export class GoogleOAuthService {
   private readonly clientId?: string;
   private readonly clientSecret?: string;
   readonly redirectUri?: string;
+  // 로그인 후 돌아갈 수 있는 웹 주소(origin) 목록: OAuth__AllowedRedirectOrigins + 서버 자신(Google__RedirectUri의 origin)
+  private readonly allowedOrigins: Set<string>;
 
   constructor(config: IConfiguration) {
     this.clientId = config.get("Google:ClientId");
     this.clientSecret = config.get("Google:ClientSecret");
     this.redirectUri = config.get("Google:RedirectUri");
+
+    const origins = (config.get("OAuth:AllowedRedirectOrigins") ?? "").split(",").map((o) => o.trim());
+    if (this.redirectUri) origins.push(this.redirectUri);
+    this.allowedOrigins = new Set(origins.map(originOf).filter((o): o is string => !!o));
   }
 
   get isConfigured(): boolean {
     return !!(this.clientId && this.clientSecret && this.redirectUri);
+  }
+
+  // 오픈 리디렉트 방지: 허용된 origin 또는 로컬 개발용 루프백(http://localhost 등)만 허용
+  isAllowedRedirectUri(value: string): boolean {
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      return false;
+    }
+    if (url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) return true;
+    return (url.protocol === "https:" || url.protocol === "http:") && this.allowedOrigins.has(url.origin);
   }
 
   buildAuthorizationUrl(state: string): string {

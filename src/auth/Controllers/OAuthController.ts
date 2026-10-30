@@ -7,22 +7,14 @@ import { GoogleOAuthService } from "../Services/GoogleOAuthService";
 import { OAuthStateStore } from "../Services/OAuthStateStore";
 
 // api/auth/oauth
-// 데스크톱 앱용 루프백 리디렉트 방식 (RFC 8252)
-// 1. 앱이 http://127.0.0.1:<포트>/... 를 열고 브라우저로 /google/start?redirect_uri=...&state=... 호출
-// 2. Google 로그인 후 /google/callback 에서 계정 처리 → 앱 루프백 주소로 ?code=...&state=... 리디렉트
-// 3. 앱이 POST /exchange { code } 로 JWT 발급 (코드는 1회용, 1분 유효)
+// 웹 리디렉트 방식
+// 1. 웹이 /google/start?redirect_uri=<웹 콜백 주소>&state=<임의값> 으로 이동
+// 2. Google 로그인 후 /google/callback 에서 계정 처리 → redirect_uri로 ?code=...&state=... 리디렉트
+// 3. 웹이 state를 확인하고 POST /exchange { code } 로 JWT 발급 (코드는 1회용, 1분 유효)
+// redirect_uri는 서버 자신, OAuth__AllowedRedirectOrigins에 등록한 주소, 로컬 개발용 localhost만 허용
 
 const STATE_COOKIE = "sync_oauth_state";
 const COOKIE_PATH = "/api/auth/oauth";
-
-function isLoopbackUri(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
-  } catch {
-    return false;
-  }
-}
 
 function readCookie(req: Request, name: string): string | undefined {
   for (const part of (req.headers.cookie ?? "").split(";")) {
@@ -50,8 +42,8 @@ export function OAuthController(authService: IAuthService, google: GoogleOAuthSe
     if (!google.isConfigured) return sendText(res, 503, "Google 로그인이 설정되지 않았습니다.");
 
     const redirectUri = typeof req.query.redirect_uri === "string" ? req.query.redirect_uri : "";
-    if (!isLoopbackUri(redirectUri))
-      return sendText(res, 400, "redirect_uri는 http://127.0.0.1 또는 http://localhost 주소여야 합니다.");
+    if (!google.isAllowedRedirectUri(redirectUri))
+      return sendText(res, 400, "허용되지 않은 redirect_uri입니다. (OAuth__AllowedRedirectOrigins 확인)");
     const clientState = typeof req.query.state === "string" ? req.query.state : undefined;
 
     const state = store.createState({ redirectUri, clientState });

@@ -35,7 +35,7 @@ export const swaggerDocument = {
     "/api/auth/oauth/google/start": {
       get: {
         tags: ["Auth"],
-        description: "브라우저로 여는 주소. Google 로그인 후 redirect_uri(루프백)로 ?code=&state= 를 붙여 돌아감",
+        description: "브라우저로 여는 주소. Google 로그인 후 redirect_uri(서버 자신, 허용된 웹 주소 또는 localhost)로 ?code=&state= 를 붙여 돌아감",
         parameters: [strQuery("redirect_uri", true), strQuery("state")],
         responses: { 302: { description: "Google 로그인 페이지로 이동" } },
       },
