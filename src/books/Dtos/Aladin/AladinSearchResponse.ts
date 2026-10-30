@@ -1,6 +1,8 @@
 // 알라딘 ItemSearch API 응답 매핑 (output=js)
 export interface AladinSearchResponse {
   totalResults?: number;
+  errorCode?: number;        // 오류 시에만 (예: 잘못된 TTBKey)
+  errorMessage?: string;
   item?: AladinItem[] | null;
 }
 
