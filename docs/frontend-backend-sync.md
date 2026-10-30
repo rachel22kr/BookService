@@ -39,14 +39,15 @@ frontend ──┬────────────────────�
 
 ## 4. 하성연 할 일 (백엔드)
 
-- [ ] **백엔드 PR 병합**: `feature/web-oauth-cleanup` → `main`
-- [ ] **`merge/main-into-frontend` 브랜치 생성** (`frontend`에서 분기) 후 `main` 병합, 충돌 정리
+- [x] **백엔드 PR 병합**: `feature/web-oauth-cleanup` → `main` (#2)
+- [x] **`merge/main-into-frontend` 브랜치 생성** (`frontend`에서 분기) 후 `main` 병합, 충돌 정리
   - `Dockerfile`: 프론트 빌드 단계(`npm run build:web`, `COPY --from=build /src/wwwroot`) 유지, `COPY appsettings.json` 줄 삭제 (없으면 빌드 실패)
   - `.dockerignore`: `.env` 제외 규칙 유지, `Sync.WinForms/` 줄 삭제
   - `.gitignore`, `README.md`: 양쪽 내용 합치기
   - `src/Program.ts`: frontend 쪽 `SKIP_DB_MIGRATIONS` 변경 유지
-- [ ] **동작 확인**: 백엔드 실행, `npm run build:web`, 프론트 테스트(`npm --prefix frontend test`)
-- [ ] **`merge/main-into-frontend` → `frontend` PR** 올리기
+- [x] **동작 확인**: 백엔드 타입 검사·빌드, 프론트 빌드, 프론트 테스트(`npm --prefix frontend test`, 44개 통과)
+  - DB 연결이 필요한 실제 서버 실행은 미확인
+- [x] **`merge/main-into-frontend` → `frontend` PR** 올리기
 - [ ] **로컬 Google 로그인 설정 공유**
   - Google 클라이언트 ID/Secret 공유, 테스트 모드면 팀원 계정을 테스트 사용자로 추가
   - 로컬 `.env`: `Google__RedirectUri=http://localhost:5173/api/auth/oauth/google/callback`
