@@ -48,7 +48,7 @@ frontend ──┬────────────────────�
 - [x] **동작 확인**: 백엔드 타입 검사·빌드, 프론트 빌드, 프론트 테스트(`npm --prefix frontend test`, 44개 통과)
   - DB 연결이 필요한 실제 서버 실행은 미확인
 - [x] **`merge/main-into-frontend` → `frontend` PR** 올리기
-- [ ] **로컬 Google 로그인 설정 공유**
+- [x] **로컬 Google 로그인 설정 공유**
   - Google 클라이언트 ID/Secret 공유, 테스트 모드면 팀원 계정을 테스트 사용자로 추가
   - 로컬 `.env`: `Google__RedirectUri=http://localhost:5173/api/auth/oauth/google/callback`
   - 같은 주소를 Google 콘솔 "승인된 리디렉션 URI"에 등록
