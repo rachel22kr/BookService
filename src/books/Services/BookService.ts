@@ -111,7 +111,7 @@ export class BookService implements IBookService {
   private getTtbKey(): string {
     const ttbKey = this.config.get("Aladin:TtbKey");
     if (isNullOrWhiteSpace(ttbKey))
-      throw new InvalidOperationError("알라딘 TTBKey가 설정되지 않았습니다. (appsettings.json 확인)");
+      throw new InvalidOperationError("알라딘 TTBKey가 설정되지 않았습니다. (환경변수 Aladin__TtbKey 확인)");
     return ttbKey!;
   }
 }

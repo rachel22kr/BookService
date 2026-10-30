@@ -23,7 +23,6 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 COPY --from=build /src/dist ./dist
-COPY appsettings.json ./
 COPY --from=build /src/wwwroot ./wwwroot
 
 # Render injects $PORT; server binds to it (default 8080)

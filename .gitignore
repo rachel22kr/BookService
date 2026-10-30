@@ -43,7 +43,7 @@ logs/
 node_modules/
 dist/
 
-# Local frontend config
-frontend/.env
-frontend/.env.*
-!frontend/.env.example
+# Local secrets at any depth; examples contain placeholders only.
+.env
+.env.*
+!.env.example

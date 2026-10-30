@@ -45,7 +45,7 @@ public partial class MyBooksForm : Form
         };
         Controls.Add(lblSub);
 
-        
+
         RoundedPanel infoBox = new RoundedPanel
         {
             Size = new Size(860, 70),

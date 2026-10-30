@@ -174,7 +174,7 @@
     }
     .toast.show { opacity: 1; }
     .toast.error { background: var(--danger); }
-  
+
 /* Keep the original visual language, with narrow-screen and keyboard support. */
 button:disabled { opacity: .6; cursor: wait; }
 button:focus-visible, [role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }

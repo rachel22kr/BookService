@@ -16,8 +16,12 @@ export function saveSession(session) {
   }
 }
 
-export function createApi(token, onExpired) {
+export function createApi(token, onExpired, isCurrent = () => true) {
+  function assertCurrent() {
+    if (!isCurrent()) throw new DOMException('Session changed', 'AbortError');
+  }
   async function request(path, { body, ...options } = {}) {
+    assertCurrent();
     let response;
     try {
       response = await fetch(path, {
@@ -27,10 +31,12 @@ export function createApi(token, onExpired) {
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       });
     } catch (error) {
+      assertCurrent();
       if (error.name === 'AbortError') throw error;
       throw new Error('서버에 연결할 수 없습니다. 잠시 후 다시 시도해주세요.');
     }
     const text = await response.text();
+    assertCurrent();
     let data = text || null;
     try { if (text) data = JSON.parse(text); } catch { /* Plain text errors are also supported. */ }
     if (!response.ok) {

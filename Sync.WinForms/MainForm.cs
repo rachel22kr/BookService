@@ -14,7 +14,7 @@ public partial class MainForm : Form
 
         AppLayout.SetupPage(this, "Sync - 메인");
         AppLayout.AddSidebar(this, "home");
-        
+
         // 왼쪽 사이드바
         Panel sidebar = new Panel
         {
