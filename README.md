@@ -31,7 +31,7 @@
 ---
 
 ## 4. 기술 스택 (Tech Stack)
-* Language 및 Platform: C# 기반 윈도우 애플리케이션 개발 (WinForms 클라이언트)
+* Frontend: React 기반 웹 클라이언트 (빌드 결과를 `wwwroot`에서 서빙)
 * Backend: TypeScript + Node.js (Express), JWT 인증
 * Database: PostgreSQL 연동을 통한 도서 및 리뷰 데이터 CRUD 구현
 * Data Handling: 객체 지향적 구조를 기반으로 한 효율적인 데이터 관리
@@ -40,7 +40,7 @@
 ---
 
 ### 백엔드 실행 방법
-Node.js 20.12 이상과 PostgreSQL이 필요합니다. 설정은 모두 환경변수로 받습니다 (`ConnectionStrings__DefaultConnection`, `Jwt__Key`, `Aladin__TtbKey`, `Resend__ApiKey`, `Resend__From`, `Google__ClientId`, `Google__ClientSecret`, `Google__RedirectUri`, `PORT`).
+Node.js 20.12 이상과 PostgreSQL이 필요합니다. 설정은 모두 환경변수로 받습니다 (`ConnectionStrings__DefaultConnection`, `Jwt__Key`, `Aladin__TtbKey`, `Resend__ApiKey`, `Resend__From`, `Google__ClientId`, `Google__ClientSecret`, `Google__RedirectUri`, `OAuth__AllowedRedirectOrigins`, `PORT`).
 로컬에서는 `.env.example`을 `.env`로 복사해 값을 채우면 자동으로 읽힙니다. `.env`는 git에 올라가지 않습니다. 배포 환경(Render 등)에서는 같은 이름으로 환경변수를 등록하세요.
 
 ```bash
@@ -62,9 +62,10 @@ npm start        # 컴파일된 서버 실행 (기본 포트 8080)
 
 `Resend__ApiKey`가 없으면 메일을 보내지 않고 서버 콘솔에 코드를 출력합니다 (로컬 개발용).
 
-**Google 로그인** (데스크톱 앱용 루프백 리디렉트)
-1. 앱이 `http://127.0.0.1:<포트>/callback` 에서 대기하고, 브라우저로 `GET /api/auth/oauth/google/start?redirect_uri=http://127.0.0.1:<포트>/callback&state=<임의값>` 을 엽니다.
-2. Google 로그인 후 브라우저가 `redirect_uri?code=...&state=...` 로 돌아옵니다 (실패 시 `?error=...`). 앱은 state가 보낸 값과 같은지 확인합니다.
+**Google 로그인** (웹 리디렉트)
+1. 웹이 `GET /api/auth/oauth/google/start?redirect_uri=<웹 콜백 주소>&state=<임의값>` 으로 이동합니다.
+2. Google 로그인 후 브라우저가 `redirect_uri?code=...&state=...` 로 돌아옵니다 (실패 시 `?error=...`). 웹은 state가 보낸 값과 같은지 확인합니다.
 3. `POST /api/auth/oauth/exchange` `{ code }` → 일반 로그인과 같은 `AuthResponse` (코드는 1회용, 1분 유효)
 
+`redirect_uri`는 서버 자신(`Google__RedirectUri`와 같은 origin), `OAuth__AllowedRedirectOrigins`에 등록한 주소, 로컬 개발용 `http://localhost`만 허용됩니다.
 같은 이메일로 가입된 계정이 있으면 그 계정에 연결되고, 없으면 새로 가입됩니다. Google 콘솔의 "승인된 리디렉션 URI"에 `Google__RedirectUri` 값을 등록해야 합니다.
