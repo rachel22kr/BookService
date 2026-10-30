@@ -43,6 +43,9 @@ logs/
 node_modules/
 dist/
 
+# 환경변수 (비밀값)
+.env
+
 # Local frontend config
 frontend/.env
 frontend/.env.*

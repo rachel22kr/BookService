@@ -1,0 +1,252 @@
+# FE-BE 및 외부 도서 검색 API 연동 규격
+
+- WBS ID: 1.1.1.3
+- 담당자: 하성연
+- 작성일: 2026-10-30
+- 기준: `main` 백엔드(Node.js + Express, 5da44e7), `frontend` 브랜치 `frontend/src/api.js`(19be7e4)
+- 백엔드 프레임워크: **Express 유지** (2026-10-30 결정, WBS의 NestJS 전환 계획 대체)
+
+현재 코드에 구현된 규격을 정리한 문서이다. 변경이 필요한 부분은 [7. 규격 이슈 및 후속 작업](#7-규격-이슈-및-후속-작업)에 따로 모았다.
+
+## 1. 공통 규칙
+
+### 1.1 기본
+
+| 항목 | 규칙 |
+| --- | --- |
+| Base URL | 같은 서버의 `/api` (프론트 빌드 결과는 `wwwroot`에서 함께 서빙) |
+| 기본 포트 | `8080` (환경변수 `PORT`) |
+| 요청 본문 | `Content-Type: application/json` 필수. 없으면 `415` |
+| 필드 이름 | camelCase. 요청 키는 대소문자를 구분하지 않음 (`isbn13` = `ISBN13`) |
+| 정수 필드 | 숫자 또는 숫자 문자열 허용 (`5`, `"5"`) |
+| 필수 문자열 | 빈 문자열·공백만 있는 값은 누락으로 처리 |
+| 날짜 | ISO 8601 문자열, 시간대 포함 (예: `2026-10-30T03:12:45.123Z`) |
+| API 문서 | Swagger UI `/swagger`, JSON `/swagger/v1/swagger.json` |
+
+### 1.2 인증
+
+- 로그인·회원가입 응답의 `accessToken`(JWT, HS256, **유효기간 7일**)을 저장한다.
+- 인증이 필요한 API는 `Authorization: Bearer <accessToken>` 헤더를 보낸다.
+- 토큰이 없거나 만료·위조된 경우 `401` + `WWW-Authenticate: Bearer`, **본문 없음**.
+- 프론트는 토큰을 가진 상태에서 `401`을 받으면 세션을 지우고 로그인 화면으로 보낸다 (`api.js`의 `onExpired`).
+
+### 1.3 오류 응답 형식
+
+오류 응답은 아래 세 가지 형식이 있다. 프론트는 `message` → `errors` → `title` 순으로 메시지를 꺼내 쓴다.
+
+**① 일반 오류** (서비스 검증 실패 등)
+
+```json
+{ "message": "책장에는 최대 3권까지 담을 수 있습니다." }
+```
+
+**② 요청 형식 오류** (필수 필드 누락, 타입 불일치, 잘못된 JSON) — `application/problem+json`
+
+```json
+{
+  "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+  "title": "One or more validation errors occurred.",
+  "status": 400,
+  "errors": { "Isbn13": ["The Isbn13 field is required."] },
+  "traceId": "00-...-...-00"
+}
+```
+
+**③ 인증 실패** — `401`, 본문 없음 (1.2 참고)
+
+### 1.4 상태 코드
+
+| 코드 | 의미 |
+| --- | --- |
+| 200 | 성공 (생성 포함, 201은 쓰지 않음) |
+| 204 | 성공, 본문 없음 (삭제) |
+| 400 | 형식 오류 또는 비즈니스 규칙 위반 (찾을 수 없음·중복도 현재는 400) |
+| 401 | 인증 필요 / 로그인 실패 |
+| 404 | 조회 대상 없음 (`/library/lookup`, `/review/closest`만 사용) |
+| 415 | `Content-Type`이 JSON이 아님 |
+| 429 | 인증코드 재발송 대기 시간 미경과 |
+| 503 | Google 로그인 미설정 |
+
+## 2. 데이터 타입
+
+```ts
+// 사용자
+interface UserDto { id: number; name: string; email: string; createdAt: string; }
+interface AuthResponse { user: UserDto; accessToken: string; }
+
+// 외부(알라딘) 검색 결과 — DB 등록 전
+interface BookSearchResultDto {
+  title: string; author: string; publisher: string;
+  totalPages: number;   // 검색(/search)에서는 항상 0, 단건 조회(/lookup)에서만 실제 값
+  isbn13: string;       // 책장 추가 시 키
+  cover: string;        // 표지 이미지 URL
+}
+
+// DB에 등록된 책
+interface BookDto { id: number; title: string; author: string; totalPages: number; createdAt: string; }
+
+// 내 책장 항목
+interface MyBookDto {
+  bookId: number; title: string; author: string;
+  totalPages: number;            // 0이면 페이지 수 모름
+  cover: string | null; publisher: string | null; isbn13: string | null;
+  currentPage: number;           // 0부터 시작
+  addedAt: string;
+}
+
+// 한줄평
+interface ReviewDto { id: number; bookId: number; writerId: number; page: number; content: string; createdAt: string; }
+interface MyReviewDto { id: number; bookId: number; bookTitle: string; cover: string | null; page: number; content: string; createdAt: string; }
+```
+
+## 3. 인증 API
+
+### 3.1 이메일 인증 → 회원가입 흐름
+
+```
+POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/auth/email/verify  →  POST /api/auth/register
+```
+
+| Method | Path | 인증 | 요청 | 응답 |
+| --- | --- | --- | --- | --- |
+| POST | `/api/auth/email/send-code` | - | `{ email }` | `200 { message, expiresInSeconds: 600 }` |
+| POST | `/api/auth/email/verify` | - | `{ email, code }` | `200 { message }` |
+| POST | `/api/auth/register` | - | `{ name, email, password, passwordConfirm }` | `200 AuthResponse` |
+| POST | `/api/auth/login` | - | `{ email, password }` | `200 AuthResponse` |
+
+규칙
+- 이메일은 앞뒤 공백 제거 후 소문자로 정규화한다.
+- 인증코드: 6자리 숫자, **10분** 유효, **5회** 틀리면 무효, 재발송은 **60초**에 한 번.
+- 인증 완료 후 **30분 안에** 회원가입해야 한다. 가입하면 인증 기록은 소모된다.
+- 회원가입 성공 시 바로 로그인 상태가 된다 (`AuthResponse` 반환).
+
+주요 오류
+
+| API | 코드 | message |
+| --- | --- | --- |
+| send-code | 400 | 올바른 이메일 형식이 아닙니다. / 이미 가입된 이메일입니다. |
+| send-code | 429 | `N초 후에 다시 요청해주세요.` |
+| verify | 400 | 인증코드가 만료되었거나 존재하지 않습니다… / 인증 시도 횟수를 초과했습니다… / 남은 횟수 안내 |
+| register | 400 | 비밀번호 확인이 일치하지 않습니다. / 이미 가입된 이메일입니다. / 이메일 인증이 필요합니다… |
+| login | 401 | 이메일 또는 비밀번호가 올바르지 않습니다. |
+
+### 3.2 Google 로그인 (웹 리디렉트)
+
+| Method | Path | 설명 |
+| --- | --- | --- |
+| GET | `/api/auth/oauth/google/start?redirect_uri=&state=` | 웹에서 이 주소로 이동. Google 로그인 페이지로 302 |
+| GET | `/api/auth/oauth/google/callback` | Google이 호출. 처리 후 `redirect_uri?code=&state=` 로 302 |
+| POST | `/api/auth/oauth/exchange` | `{ code }` → `200 AuthResponse` |
+
+- `redirect_uri` 허용 범위 (그 외는 `400`):
+  - 서버 자신 (`Google__RedirectUri`와 같은 origin) — 프론트를 `wwwroot`에서 같이 서빙하는 배포 구성
+  - 환경변수 `OAuth__AllowedRedirectOrigins`에 쉼표로 등록한 origin — 프론트를 따로 배포하는 경우
+  - 로컬 개발용 `http://localhost`, `http://127.0.0.1`, `http://[::1]` (포트 무관, Vite 개발 서버 포함)
+- 웹은 `start` 호출 전에 `state`를 만들어 저장해 두고, 돌아왔을 때 같은 값인지 확인한다.
+- 교환 코드는 1회용, **1분** 유효. 시작 요청(state)은 10분 유효.
+- 실패 시 `redirect_uri?error=...&state=...` 로 돌아온다. `error`: Google이 준 오류 코드, `unverified_email`, `server_error`.
+- 서버에 Google 설정이 없으면 `start`가 `503`.
+
+## 4. 도서 API
+
+### 4.1 도서 검색 (외부 API 경유)
+
+| Method | Path | 인증 | 요청 | 응답 |
+| --- | --- | --- | --- | --- |
+| GET | `/api/library/search?keyword=` | - | 제목 키워드 | `200 BookSearchResultDto[]` (최대 20건) |
+| GET | `/api/library/lookup?isbn=` | - | ISBN13 | `200 BookSearchResultDto` / `404` |
+| GET | `/api/library?searchKeyword=&sortBy=` | - | 선택 | `200 BookDto[]` (우리 DB 기준) |
+
+- `keyword`, `isbn`이 비어 있으면 `400 { message }`.
+- 검색 결과가 없으면 빈 배열 `[]`.
+- 외부 API 호출이 실패하면 현재는 `400 { message }`로 내려간다 (7번 이슈 참고).
+
+### 4.2 내 책장
+
+모두 인증 필요.
+
+| Method | Path | 요청 | 응답 |
+| --- | --- | --- | --- |
+| GET | `/api/mybooks` | - | `200 MyBookDto[]` (추가한 최신순) |
+| POST | `/api/mybooks` | `{ isbn13 }` | `200 MyBookDto` |
+| DELETE | `/api/mybooks/{bookId}` | - | `204` |
+| PATCH | `/api/mybooks/{bookId}/page` | `{ currentPage }` | `200 MyBookDto` |
+
+규칙
+- 책장은 사용자당 **최대 3권**.
+- 책장 추가 시 DB에 없는 책이면 알라딘 단건 조회로 페이지 수까지 받아 `Books`에 저장한다 (ISBN13 기준 중복 제거).
+- `currentPage`는 0 이상, `totalPages`가 0보다 크면 그 이하.
+
+주요 오류 (모두 `400 { message }`)
+- 책장에는 최대 3권까지 담을 수 있습니다.
+- 이미 위시리스트에 등록된 책입니다.
+- 알라딘에서 해당 책을 찾을 수 없습니다.
+- 위시리스트에 없는 책입니다.
+- 페이지는 0 이상이어야 합니다. / 페이지는 총 페이지 수(N)를 넘을 수 없습니다.
+
+## 5. 한줄평 API
+
+모두 인증 필요.
+
+| Method | Path | 요청 | 응답 |
+| --- | --- | --- | --- |
+| POST | `/api/review` | `{ bookId, page, content }` | `200 ReviewDto` |
+| GET | `/api/review/near?bookId=&currentPage=&take=5` | - | `200 ReviewDto[]` |
+| GET | `/api/review/closest?bookId=&currentPage=` | - | `200 ReviewDto` / `404` |
+| GET | `/api/review/timeline?bookId=&currentPage=` | - | `200 ReviewDto[]` (개수 제한 없음) |
+| GET | `/api/review/mine` | - | `200 MyReviewDto[]` (작성 최신순) |
+
+규칙 (스포일러 방지)
+- 조회: 같은 책에서 `page <= currentPage`인 한줄평만, **페이지 내림차순 → 작성 최신순**.
+- `take`가 0 이하면 5로 처리.
+- 작성: 내 책장에 있는 책만, `1 <= page <= 내 currentPage`, `totalPages`가 있으면 그 이하.
+
+주요 오류 (모두 `400 { message }`)
+- 한줄평 내용을 입력해주세요. / 페이지는 1 이상이어야 합니다.
+- 위시리스트에 등록된 책에만 한줄평을 작성할 수 있습니다.
+- 현재 페이지(N)보다 뒤의 페이지에는 작성할 수 없습니다. 먼저 진행도를 갱신해주세요.
+
+## 6. 외부 도서 검색 API (알라딘 TTB)
+
+### 6.1 설정
+
+- 환경변수 `Aladin__TtbKey`. 없으면 검색·조회 시 `400 { message: "알라딘 TTBKey가 설정되지 않았습니다…" }`.
+- 응답 형식은 `output=js`(JSON), `Version=20131101`.
+
+### 6.2 호출 규격
+
+| 용도 | 알라딘 API | 주요 파라미터 | 우리 API |
+| --- | --- | --- | --- |
+| 제목 검색 | `ItemSearch.aspx` | `Query`, `QueryType=Title`, `SearchTarget=Book`, `MaxResults=20` | `/api/library/search` |
+| ISBN 단건 조회 | `ItemLookUp.aspx` | `itemIdType=ISBN13`, `ItemId`, `OptResult=itemPage` | `/api/library/lookup`, 책장 추가 |
+
+### 6.3 필드 매핑
+
+| 알라딘 응답 | 우리 필드 | 비고 |
+| --- | --- | --- |
+| `item[].title` | `title` | 없으면 `""` |
+| `item[].author` | `author` | 없으면 `""` |
+| `item[].publisher` | `publisher` | 없으면 `""` |
+| `item[].isbn13` | `isbn13` | 없으면 `""` |
+| `item[].cover` | `cover` | 없으면 `""` |
+| `item[].subInfo.itemPage` | `totalPages` | **단건 조회에서만** 제공. 검색은 항상 0 |
+
+### 6.4 처리 흐름
+
+```
+[검색 화면] keyword ──> GET /api/library/search ──> 알라딘 ItemSearch ──> BookSearchResultDto[] (totalPages=0)
+[추가 버튼] isbn13  ──> POST /api/mybooks
+                          ├─ Books에 ISBN13 있음 → 그대로 사용
+                          └─ 없음 → 알라딘 ItemLookUp (페이지 수 포함) → Books 저장
+                        → UserBooks 저장 → MyBookDto
+```
+
+## 7. 규격 이슈 및 후속 작업
+
+| # | 내용 | 관련 WBS |
+| --- | --- | --- |
+| 1 | WBS는 **카카오** 도서 검색 API 기준인데 현재 구현은 **알라딘**. 카카오 검색 API는 페이지 수를 주지 않는 것으로 알고 있어, 전환하더라도 페이지 수 조회 수단은 따로 필요함. 전환 여부 팀 결정 필요 | 1.2.2.1, 1.2.2.2 |
+| 2 | 외부 API 호출에 타임아웃·재시도가 없음. 실패해도 `400`으로 내려가 클라이언트 오류와 구분되지 않음 → `502/504` 분리 제안 | 1.2.2.2 |
+| 3 | "찾을 수 없음"(`위시리스트에 없는 책입니다`)과 "중복"(`이미 등록된 책`)이 모두 `400` → `404`/`409` 분리 제안. 프론트는 `message`만 쓰므로 영향 적음 | 1.2.1.3 |
+| 4 | 프론트 `api.js`에 이메일 인증(`send-code`, `verify`)과 Google 로그인 호출이 없음. 현재 화면으로는 회원가입 불가 | 1.2.1.1, 1.1.2.5 |
+| 5 | 독서 상태(읽는 중/완독 등) 필드와 API가 없음 | 1.2.1.3, 1.2.1.4 |

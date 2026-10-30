@@ -11,7 +11,7 @@ export const BOOK_COLUMNS = `
 
 export const USER_COLUMNS = `
   "Id" AS id, "Name" AS name, "Email" AS email,
-  "PasswordHash" AS "passwordHash", "CreatedAt" AS "createdAt"`;
+  "PasswordHash" AS "passwordHash", "EmailVerified" AS "emailVerified", "CreatedAt" AS "createdAt"`;
 
 export const REVIEW_COLUMNS = `
   "Id" AS id, "BookId" AS "bookId", "WriterId" AS "writerId",
