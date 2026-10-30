@@ -52,7 +52,7 @@ frontend ──┬────────────────────�
   - Google 클라이언트 ID/Secret 공유, 테스트 모드면 팀원 계정을 테스트 사용자로 추가
   - 로컬 `.env`: `Google__RedirectUri=http://localhost:5173/api/auth/oauth/google/callback`
   - 같은 주소를 Google 콘솔 "승인된 리디렉션 URI"에 등록
-- [ ] **api-spec.md에 웹 연동 가이드 추가** (Google 로그인 흐름, 콜백 파라미터, `error` 값)
+- [x] **api-spec.md에 웹 연동 가이드 추가** (Google 로그인 흐름, 콜백 파라미터, `error` 값) — #5
 
 > **왜 로컬에서 RedirectUri를 5173으로 두나?**
 > 프론트 개발 서버(Vite `:5173`)가 `/api`를 백엔드(`:8080`)로 넘겨준다. 로그인 시작은 5173에서 하는데 콜백이 8080으로 오면, 브라우저가 로그인 확인용 쿠키(`sync_oauth_state`)를 보내지 않아 로그인이 실패한다. 시작과 콜백을 같은 주소(5173)로 맞춰야 한다.
