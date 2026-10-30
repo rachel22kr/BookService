@@ -43,5 +43,7 @@ logs/
 node_modules/
 dist/
 
-# 환경변수 (비밀값)
+# Local secrets at any depth; examples contain placeholders only.
 .env
+.env.*
+!.env.example

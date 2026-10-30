@@ -1,0 +1,63 @@
+import { useState } from 'react';
+import { Cover, Empty, Loading, Field, Heading, Review } from '../components/UI.jsx';
+import { useResource } from '../useResource.js';
+import { progressOf } from '../readingProgress.js';
+
+export default function Reader({ api, book, setBook, refresh, notify, back }) {
+  const [currentPage, setCurrentPage] = useState(String(book.currentPage));
+  const [page, setPage] = useState('');
+  const [content, setContent] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const reviews = useResource(signal => api.nearby(book, signal), [api, book.bookId, book.currentPage, revision]);
+  const progress = progressOf(book);
+  async function saveProgress(event) {
+    event.preventDefault();
+    const value = Number(currentPage);
+    if (currentPage.trim() === '' || !Number.isInteger(value) || value < 0) return notify('0 이상의 정수 페이지를 입력해주세요.', true);
+    if (book.totalPages > 0 && value > book.totalPages) return notify(`페이지는 총 페이지 수(${book.totalPages})를 넘을 수 없습니다.`, true);
+    if (busy) return;
+    setBusy(true);
+    try {
+      const updated = await api.updatePage(book.bookId, value);
+      setBook(updated); setCurrentPage(String(updated.currentPage));
+      setRevision(value => value + 1); refresh(); notify('진행도 저장됨');
+    } catch (e) { notify(e.message, true); }
+    finally { setBusy(false); }
+  }
+  async function createReview(event) {
+    event.preventDefault();
+    const value = Number(page);
+    if (!Number.isInteger(value) || value < 1 || !content.trim()) return notify('페이지와 내용을 입력해주세요.', true);
+    if (value > book.currentPage) return notify(`현재 페이지(${book.currentPage})보다 뒤의 페이지에는 작성할 수 없습니다. 먼저 진행도를 갱신해주세요.`, true);
+    if (book.totalPages > 0 && value > book.totalPages) return notify(`페이지는 총 페이지 수(${book.totalPages})를 넘을 수 없습니다.`, true);
+    if (busy) return;
+    setBusy(true);
+    try {
+      await api.review({ bookId: book.bookId, page: value, content: content.trim() });
+      setPage(''); setContent(''); setRevision(value => value + 1); refresh(); notify('한줄평 등록됨');
+    } catch (e) { notify(e.message, true); }
+    finally { setBusy(false); }
+  }
+  return <section className="reader-page"><div className="sr-only"><Heading title={book.title} /></div>
+    <button className="back-button" onClick={back}>← 책장으로</button>
+    <div className="reader"><div className="reader-left"><div className="reader-cover-block">
+      <Cover className="reader-cover" src={book.cover} title={book.title} />
+      <div className="reader-summary"><div className="reader-title">{book.title}</div><div className="reader-author">{book.author}</div>
+      {book.publisher && <div className="reader-publisher">{book.publisher}</div>}
+      <div className="reader-progress-label"><span>{progress.current ?? '?'} / {progress.total ?? '?'} 페이지</span><span>{progress.percent !== null ? `${progress.percent}%` : '계산 불가'}</span></div>
+      {progress.percent !== null ? <div className="progress" role="progressbar" aria-label={`${book.title} 독서 진행률`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent}><div className="progress-bar" style={{ width: `${progress.percent}%` }} /></div> : <p className="shelf-note">진행률 계산 불가 · 페이지 정보 없음</p>}
+      <form className="page-control" onSubmit={saveProgress}><label htmlFor="current-page">현재 읽고 있는 페이지</label>
+        <div className="page-input-row"><input id="current-page" type="number" min="0" step="1" max={book.totalPages || undefined} required value={currentPage} onChange={e => setCurrentPage(e.target.value)} />
+          <span>/ {book.totalPages || '?'}</span></div>
+        <button className="btn-secondary btn-sm" disabled={busy}>진행도 저장 + 한줄평 새로고침</button></form></div></div>
+      <div className="book-information"><h2>책 정보</h2><dl><div><dt>저자</dt><dd>{book.author || '정보 없음'}</dd></div><div><dt>출판사</dt><dd>{book.publisher || '정보 없음'}</dd></div><div><dt>ISBN</dt><dd>{book.isbn13 || '정보 없음'}</dd></div><div><dt>총 페이지</dt><dd>{progress.total ?? '정보 없음'}</dd></div></dl></div></div>
+      <div className="reader-main"><div className="section-card"><h2 className="section-title">이 페이지까지의 한줄평</h2><p className="section-description">현재 읽은 페이지({book.currentPage}p) 이하의 한줄평만 보여드려요. 최대 5개까지 표시해요.</p>
+        {reviews.loading ? <Loading /> : reviews.error ? <Empty error onRetry={reviews.retry}>{reviews.error}</Empty> : !reviews.data.length ?
+          <Empty>현재 페이지 이하 한줄평이 없어요.</Empty> : reviews.data.map(review => <Review key={review.id} review={review} />)}</div>
+        <form className="section-card review-form" onSubmit={createReview}><h2 className="section-title">한줄평 작성하기</h2>
+          <Field label="페이지" id="review-page" type="number" min="1" step="1" placeholder="작성 페이지" required value={page} onChange={e => setPage(e.target.value)} />
+          <div className="field"><label htmlFor="review-content">내용</label><textarea id="review-content" placeholder="이 페이지에서의 한 줄 감상…" required value={content} onChange={e => setContent(e.target.value)} /></div>
+          <button className="btn-primary" disabled={busy}>등록</button>
+        </form></div></div></section>;
+}
