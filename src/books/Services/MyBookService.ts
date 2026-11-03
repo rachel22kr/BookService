@@ -34,6 +34,8 @@ export class MyBookService implements IMyBookService {
     if (!book) {
       const aladin = await this.bookService.lookupAladin(isbn);
       if (!aladin) throw new InvalidOperationError("알라딘에서 해당 책을 찾을 수 없습니다.");
+      if (aladin.isbn13?.trim() !== isbn)
+        throw new InvalidOperationError("조회한 도서의 ISBN이 요청과 일치하지 않습니다.");
 
       book = (
         await this.db.query<Book>(
