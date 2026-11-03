@@ -112,25 +112,12 @@ export class MyBookService implements IMyBookService {
     return toDto(book, userBook);
   }
 
-  // 페이지 수가 필요하므로 알라딘 단건 조회 우선, 알라딘에 없거나 실패하면 카카오로 대체 (페이지 수 0)
+  // 페이지 수가 필요하므로 알라딘 단건 조회 우선, 알라딘에 없는 책만 카카오로 대체 (페이지 수 0)
+  // 알라딘 장애·설정 오류는 그대로 오류로 돌려줌: 카카오로 저장하면 페이지 수 0인 책이 DB에 계속 남기 때문
   private async lookupExternal(isbn: string): Promise<BookSearchResultDto | null> {
-    let aladinError: unknown;
-    try {
-      const aladin = await this.bookService.lookupAladin(isbn);
-      if (aladin) return aladin;
-    } catch (ex) {
-      aladinError = ex;
-      console.warn(`[책장 추가] 알라딘 조회 실패, 카카오로 대체: ${ex instanceof Error ? ex.message : String(ex)}`);
-    }
-
-    try {
-      const kakao = await this.bookService.lookupKakao(isbn);
-      if (kakao) return kakao;
-    } catch (ex) {
-      throw aladinError ?? ex;
-    }
-    if (aladinError) throw aladinError;
-    return null;
+    const aladin = await this.bookService.lookupAladin(isbn);
+    if (aladin) return aladin;
+    return await this.bookService.lookupKakao(isbn);
   }
 
   private async findUserBook(userId: number, bookId: number): Promise<UserBook> {

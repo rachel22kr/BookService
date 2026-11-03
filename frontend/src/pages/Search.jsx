@@ -52,7 +52,7 @@ export default function Search({ api, notify, refresh }) {
     }
     finally { addLock.current = false; setAdding(null); }
   }
-  return <section className="search-page"><div className="sr-only"><Heading title="책 검색">알라딘에서 검색해 책장에 추가하세요.</Heading></div>
+  return <section className="search-page"><div className="sr-only"><Heading title="책 검색">책을 검색해 책장에 추가하세요.</Heading></div>
     <form className="search-bar" onSubmit={search}><div className="search-input"><span aria-hidden="true">⌕</span><input aria-label="책 제목" placeholder="책 제목을 입력하세요" value={keyword} onChange={e => { setKeyword(e.target.value); setValidation(''); }} required /></div>
       <button>검색</button></form>
     {validation && <Empty error>{validation}</Empty>}
