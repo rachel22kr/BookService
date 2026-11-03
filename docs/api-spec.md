@@ -185,7 +185,7 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 
 규칙
 - 책장은 사용자당 **최대 3권**.
-- 책장 추가 시 DB에 없는 책이면 알라딘 단건 조회로 페이지 수까지 받아 `Books`에 저장한다 (ISBN13 기준 중복 제거). 알라딘에 없거나 알라딘 호출이 실패하면 카카오 ISBN 조회로 저장하며, 이때 `totalPages`는 0.
+- 책장 추가 시 DB에 없는 책이면 알라딘 단건 조회로 페이지 수까지 받아 `Books`에 저장한다 (ISBN13 기준 중복 제거). 알라딘에 **없는 책만** 카카오 ISBN 조회로 저장하며, 이때 `totalPages`는 0. 알라딘 장애(502/504)나 키 미설정(400)은 그대로 오류로 돌려준다 (카카오로 저장하면 페이지 수 0인 책이 DB에 계속 남기 때문).
 - `currentPage`는 0 이상, `totalPages`가 0보다 크면 그 이하.
 
 주요 오류 (모두 `400 { message }`)
@@ -239,7 +239,7 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 ### 6.1 설정
 
 - 카카오: 환경변수 `Kakao__RestApiKey` (Kakao Developers 앱의 REST API 키). 요청 헤더 `Authorization: KakaoAK {키}`. 없으면 검색 시 `400 { message: "카카오 REST API 키가 설정되지 않았습니다…" }`.
-- 알라딘: 환경변수 `Aladin__TtbKey`. 없으면 `/lookup` 시 `400 { message: "알라딘 TTBKey가 설정되지 않았습니다…" }`. 책장 추가에서는 카카오로 대체하므로 페이지 수만 0이 된다. 응답 형식은 `output=js`(JSON), `Version=20131101`.
+- 알라딘: 환경변수 `Aladin__TtbKey`. 없으면 `/lookup`과 새 책의 책장 추가 시 `400 { message: "알라딘 TTBKey가 설정되지 않았습니다…" }`. 응답 형식은 `output=js`(JSON), `Version=20131101`.
 
 ### 6.2 호출 규격
 
@@ -247,7 +247,7 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 | --- | --- | --- | --- |
 | 제목 검색 | 카카오 `GET dapi.kakao.com/v3/search/book` | `query`, `target=title`, `size=20` | `/api/library/search` |
 | ISBN 단건 조회 (페이지 수) | 알라딘 `ItemLookUp.aspx` | `itemIdType=ISBN13`, `ItemId`, `OptResult=itemPage` | `/api/library/lookup`, 책장 추가 |
-| ISBN 단건 조회 (대체) | 카카오 `GET dapi.kakao.com/v3/search/book` | `query={ISBN13}`, `target=isbn`, `size=1` | 책장 추가 (알라딘에 없거나 실패 시) |
+| ISBN 단건 조회 (대체) | 카카오 `GET dapi.kakao.com/v3/search/book` | `query={ISBN13}`, `target=isbn`, `size=1` | 책장 추가 (알라딘에 없는 책만) |
 
 알라딘 `ItemSearch.aspx`(제목 검색)는 더 이상 쓰지 않는다. `BookService.searchAladin`은 남아 있지만 호출하는 곳이 없다.
 
@@ -282,8 +282,8 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 [추가 버튼] isbn13  ──> POST /api/mybooks
                           ├─ Books에 ISBN13 있음 → 그대로 사용
                           └─ 없음 → 알라딘 ItemLookUp (페이지 수 포함) → Books 저장
-                                    └─ 알라딘에 없음/실패 → 카카오 ISBN 조회 (totalPages=0) → Books 저장
-                                       (카카오도 없으면 400, 둘 다 실패하면 알라딘 쪽 오류 반환)
+                                    └─ 알라딘에 없음 → 카카오 ISBN 조회 (totalPages=0) → Books 저장
+                                       (카카오도 없으면 400. 알라딘 장애는 대체하지 않고 502/504)
                         → UserBooks 저장 → MyBookDto
 ```
 

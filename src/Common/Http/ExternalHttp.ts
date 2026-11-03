@@ -54,10 +54,13 @@ async function attemptOnce(serviceName: string, url: string, init: RequestInit, 
     throw new RetryableFailure(timedOut ? `응답 시간 초과 (${timeoutMs}ms)` : `연결 실패: ${String(err)}`, timedOut);
   }
 
-  if (RETRYABLE_STATUS.has(response.status))
-    throw new RetryableFailure(`HTTP ${response.status}`, false, parseRetryAfter(response.headers.get("retry-after")));
-  if (!response.ok)
+  if (!response.ok) {
+    // 실패 응답 본문은 쓰지 않으므로 버려서 연결을 바로 반환
+    await response.body?.cancel().catch(() => {});
+    if (RETRYABLE_STATUS.has(response.status))
+      throw new RetryableFailure(`HTTP ${response.status}`, false, parseRetryAfter(response.headers.get("retry-after")));
     throw new ExternalServiceError(`${serviceName} 요청이 거부되었습니다. (HTTP ${response.status})`);
+  }
 
   try {
     return await response.text();
