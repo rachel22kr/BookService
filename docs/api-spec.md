@@ -159,6 +159,46 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 - 실패 시 `redirect_uri?error=...&state=...` 로 돌아온다. `error`: Google이 준 오류 코드, `unverified_email`, `server_error`.
 - 서버에 Google 설정이 없으면 `start`가 `503`.
 
+#### 웹 연동 흐름
+
+```
+[로그인 화면] Google 버튼 클릭
+  1. state = 임의 문자열 (crypto.randomUUID 등) → sessionStorage에 저장
+  2. location.href = /api/auth/oauth/google/start?redirect_uri=<origin>/&state=<state>   ※ fetch 아님, 페이지 이동
+        ↓ (Google 로그인)
+[앱 첫 화면] <origin>/?code=...&state=...  또는  <origin>/?error=...&state=...
+  3. 주소의 state === sessionStorage의 state 확인 (다르면 무시하고 오류 안내)
+  4. code가 있으면 POST /api/auth/oauth/exchange { code } → AuthResponse → 세션 저장
+  5. history.replaceState로 주소창의 code/state/error 제거, sessionStorage의 state 삭제
+```
+
+`error` 값
+
+| 값 | 의미 | 안내 예시 |
+| --- | --- | --- |
+| `access_denied` | 사용자가 Google 로그인 화면에서 취소 (Google이 주는 값) | Google 로그인이 취소되었습니다. |
+| `unverified_email` | 이메일 인증이 안 된 Google 계정 | 이메일 인증이 완료된 Google 계정만 사용할 수 있습니다. |
+| `server_error` | 서버에서 Google 계정 처리 실패 | 로그인 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요. |
+| 그 외 | Google이 준 기타 오류 코드 | 로그인에 실패했습니다. |
+
+- `exchange`가 `401`이면 코드가 만료(1분)되었거나 이미 사용된 것 → 다시 로그인 안내.
+- 시작한 브라우저와 콜백 받은 브라우저가 다르거나 10분이 지나면, 서버가 `redirect_uri`로 돌려보내지 않고 **콜백 주소에서 텍스트 오류(400)를 직접 보여준다**.
+
+#### 로컬 개발 설정
+
+프론트 개발 서버(Vite `:5173`)는 `/api`를 백엔드(`:8080`)로 프록시한다. 로그인 시작(`start`)과 콜백(`callback`)이 **같은 주소**에서 일어나야 서버가 확인용 쿠키(`sync_oauth_state`)를 받을 수 있으므로, 로컬에서는 콜백도 5173을 거치게 설정한다.
+
+| 실행 방식 | `Google__RedirectUri` (백엔드 `.env`) | 프론트 접속 주소 |
+| --- | --- | --- |
+| Vite 개발 서버 | `http://localhost:5173/api/auth/oauth/google/callback` | `http://localhost:5173` |
+| 빌드 후 백엔드에서 서빙 (`npm start`) | `http://localhost:8080/api/auth/oauth/google/callback` | `http://localhost:8080` |
+| 배포 | `https://<도메인>/api/auth/oauth/google/callback` | `https://<도메인>` |
+
+- 사용하는 `Google__RedirectUri` 값은 모두 Google Cloud Console의 "승인된 리디렉션 URI"에 등록해야 한다.
+- `localhost`와 `127.0.0.1`은 브라우저에서 서로 다른 주소로 취급된다. 접속 주소와 `Google__RedirectUri`의 호스트를 똑같이 맞춘다.
+  - Vite는 `127.0.0.1:5173`에 뜨지만 `http://localhost:5173`으로 접속해도 된다. Google 콘솔 등록이 쉬운 `localhost`로 통일한다.
+- OAuth 동의 화면이 테스트 모드면 콘솔에 등록한 테스트 사용자만 로그인할 수 있다.
+
 ## 4. 도서 API
 
 ### 4.1 도서 검색 (외부 API 경유)
