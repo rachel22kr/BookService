@@ -76,11 +76,11 @@
 interface UserDto { id: number; name: string; email: string; createdAt: string; }
 interface AuthResponse { user: UserDto; accessToken: string; }
 
-// 외부(알라딘) 검색 결과 — DB 등록 전
+// 외부(카카오 검색 / 알라딘 단건 조회) 결과 — DB 등록 전
 interface BookSearchResultDto {
   title: string; author: string; publisher: string;
   totalPages: number;   // 검색(/search)에서는 항상 0, 단건 조회(/lookup)에서만 실제 값
-  isbn13: string;       // 책장 추가 시 키
+  isbn13: string;       // 책장 추가 시 키. ISBN이 없는 책은 "" (추가 불가)
   cover: string;        // 표지 이미지 URL
 }
 
@@ -155,8 +155,8 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 
 | Method | Path | 인증 | 요청 | 응답 |
 | --- | --- | --- | --- | --- |
-| GET | `/api/library/search?keyword=` | - | 제목 키워드 | `200 BookSearchResultDto[]` (최대 20건) |
-| GET | `/api/library/lookup?isbn=` | - | ISBN13 | `200 BookSearchResultDto` / `404` |
+| GET | `/api/library/search?keyword=` | - | 제목 키워드 | `200 BookSearchResultDto[]` (최대 20건, 카카오) |
+| GET | `/api/library/lookup?isbn=` | - | ISBN13 | `200 BookSearchResultDto` / `404` (알라딘) |
 | GET | `/api/library?searchKeyword=&sortBy=` | - | 선택 | `200 BookDto[]` (우리 DB 기준) |
 
 - `keyword`, `isbn`이 비어 있으면 `400 { message }`.
@@ -176,13 +176,13 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 
 규칙
 - 책장은 사용자당 **최대 3권**.
-- 책장 추가 시 DB에 없는 책이면 알라딘 단건 조회로 페이지 수까지 받아 `Books`에 저장한다 (ISBN13 기준 중복 제거).
+- 책장 추가 시 DB에 없는 책이면 알라딘 단건 조회로 페이지 수까지 받아 `Books`에 저장한다 (ISBN13 기준 중복 제거). 알라딘에 없거나 알라딘 호출이 실패하면 카카오 ISBN 조회로 저장하며, 이때 `totalPages`는 0.
 - `currentPage`는 0 이상, `totalPages`가 0보다 크면 그 이하.
 
 주요 오류 (모두 `400 { message }`)
 - 책장에는 최대 3권까지 담을 수 있습니다.
 - 이미 위시리스트에 등록된 책입니다.
-- 알라딘에서 해당 책을 찾을 수 없습니다.
+- 해당 책 정보를 찾을 수 없습니다. (알라딘·카카오 모두 없음)
 - 위시리스트에 없는 책입니다.
 - 페이지는 0 이상이어야 합니다. / 페이지는 총 페이지 수(N)를 넘을 수 없습니다.
 
@@ -208,21 +208,39 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 - 위시리스트에 등록된 책에만 한줄평을 작성할 수 있습니다.
 - 현재 페이지(N)보다 뒤의 페이지에는 작성할 수 없습니다. 먼저 진행도를 갱신해주세요.
 
-## 6. 외부 도서 검색 API (알라딘 TTB)
+## 6. 외부 도서 검색 API (카카오 + 알라딘 TTB)
+
+검색은 **카카오**, 페이지 수는 **알라딘** 단건 조회로 채운다. 카카오 책 검색 API는 페이지 수를 주지 않기 때문이다.
 
 ### 6.1 설정
 
-- 환경변수 `Aladin__TtbKey`. 없으면 검색·조회 시 `400 { message: "알라딘 TTBKey가 설정되지 않았습니다…" }`.
-- 응답 형식은 `output=js`(JSON), `Version=20131101`.
+- 카카오: 환경변수 `Kakao__RestApiKey` (Kakao Developers 앱의 REST API 키). 요청 헤더 `Authorization: KakaoAK {키}`. 없으면 검색 시 `400 { message: "카카오 REST API 키가 설정되지 않았습니다…" }`.
+- 알라딘: 환경변수 `Aladin__TtbKey`. 없으면 `/lookup` 시 `400 { message: "알라딘 TTBKey가 설정되지 않았습니다…" }`. 책장 추가에서는 카카오로 대체하므로 페이지 수만 0이 된다. 응답 형식은 `output=js`(JSON), `Version=20131101`.
 
 ### 6.2 호출 규격
 
-| 용도 | 알라딘 API | 주요 파라미터 | 우리 API |
+| 용도 | 외부 API | 주요 파라미터 | 우리 API |
 | --- | --- | --- | --- |
-| 제목 검색 | `ItemSearch.aspx` | `Query`, `QueryType=Title`, `SearchTarget=Book`, `MaxResults=20` | `/api/library/search` |
-| ISBN 단건 조회 | `ItemLookUp.aspx` | `itemIdType=ISBN13`, `ItemId`, `OptResult=itemPage` | `/api/library/lookup`, 책장 추가 |
+| 제목 검색 | 카카오 `GET dapi.kakao.com/v3/search/book` | `query`, `target=title`, `size=20` | `/api/library/search` |
+| ISBN 단건 조회 (페이지 수) | 알라딘 `ItemLookUp.aspx` | `itemIdType=ISBN13`, `ItemId`, `OptResult=itemPage` | `/api/library/lookup`, 책장 추가 |
+| ISBN 단건 조회 (대체) | 카카오 `GET dapi.kakao.com/v3/search/book` | `query={ISBN13}`, `target=isbn`, `size=1` | 책장 추가 (알라딘에 없거나 실패 시) |
+
+알라딘 `ItemSearch.aspx`(제목 검색)는 더 이상 쓰지 않는다. `BookService.searchAladin`은 남아 있지만 호출하는 곳이 없다.
 
 ### 6.3 필드 매핑
+
+카카오 검색 (`/search`)
+
+| 카카오 응답 | 우리 필드 | 비고 |
+| --- | --- | --- |
+| `documents[].title` | `title` | 없으면 `""` |
+| `documents[].authors` | `author` | 배열을 `", "`로 연결 |
+| `documents[].publisher` | `publisher` | 없으면 `""` |
+| `documents[].isbn` | `isbn13` | `"ISBN10 ISBN13"` 공백 구분. ISBN13 우선, ISBN10만 있으면 ISBN13으로 변환, 둘 다 없으면 `""` |
+| `documents[].thumbnail` | `cover` | 없으면 `""` |
+| - | `totalPages` | 항상 0 |
+
+알라딘 단건 조회 (`/lookup`, 책장 추가)
 
 | 알라딘 응답 | 우리 필드 | 비고 |
 | --- | --- | --- |
@@ -236,16 +254,18 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 ### 6.4 처리 흐름
 
 ```
-[검색 화면] keyword ──> GET /api/library/search ──> 알라딘 ItemSearch ──> BookSearchResultDto[] (totalPages=0)
+[검색 화면] keyword ──> GET /api/library/search ──> 카카오 책 검색 ──> BookSearchResultDto[] (totalPages=0)
 [추가 버튼] isbn13  ──> POST /api/mybooks
                           ├─ Books에 ISBN13 있음 → 그대로 사용
                           └─ 없음 → 알라딘 ItemLookUp (페이지 수 포함) → Books 저장
+                                    └─ 알라딘에 없음/실패 → 카카오 ISBN 조회 (totalPages=0) → Books 저장
+                                       (카카오도 없으면 400, 둘 다 실패하면 알라딘 쪽 오류 반환)
                         → UserBooks 저장 → MyBookDto
 ```
 
 ### 6.5 타임아웃 · 재시도
 
-외부 API 호출은 공통 모듈 `src/Common/Http/ExternalHttp.ts`(`fetchJsonWithRetry`)를 거친다. 카카오 등 다른 API로 바꿔도 같은 모듈을 쓴다.
+외부 API 호출(카카오, 알라딘 모두)은 공통 모듈 `src/Common/Http/ExternalHttp.ts`(`fetchJsonWithRetry`)를 거친다.
 
 | 항목 | 값 |
 | --- | --- |
@@ -259,17 +279,17 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 | 네트워크 오류, 연결 거부 | O | 502 |
 | 시간 초과 | O | 504 |
 | 429, 500, 502, 503, 504 | O | 502 |
-| 그 외 4xx (키 오류 등) | X | 502 |
+| 그 외 4xx (카카오 키 오류 401 등) | X | 502 |
 | 응답이 JSON이 아님 | X | 502 |
 | 알라딘 `errorCode` 응답 (HTTP 200) | X | 기존대로 결과 없음 처리 (서버 로그에 경고) |
 
-재시도 시 서버 콘솔에 `[알라딘 도서 검색] HTTP 503 → 312ms 후 재시도 (2/3)` 형식으로 기록된다.
+재시도 시 서버 콘솔에 `[카카오 도서 검색] HTTP 503 → 312ms 후 재시도 (2/3)` 형식으로 기록된다 (알라딘은 `[알라딘 도서 검색]`).
 
 ## 7. 규격 이슈 및 후속 작업
 
 | # | 내용 | 관련 WBS |
 | --- | --- | --- |
-| 1 | WBS는 **카카오** 도서 검색 API 기준인데 현재 구현은 **알라딘**. 카카오 검색 API는 페이지 수를 주지 않는 것으로 알고 있어, 전환하더라도 페이지 수 조회 수단은 따로 필요함. 전환 여부 팀 결정 필요 | 1.2.2.1, 1.2.2.2 |
+| 1 | ~~WBS는 카카오 기준인데 구현은 알라딘~~ → 검색은 카카오, 페이지 수는 알라딘 단건 조회로 전환 (6장). 카카오로만 등록된 책은 `totalPages=0`이라 진행률 상한 검증이 빠짐 | 1.2.2.1, 1.2.2.2 |
 | 2 | ~~외부 API 호출에 타임아웃·재시도가 없음, 실패 시 400~~ → 타임아웃·재시도 및 502/504 분리 반영 (6.5) | 1.2.2.2 |
 | 3 | "찾을 수 없음"(`위시리스트에 없는 책입니다`)과 "중복"(`이미 등록된 책`)이 모두 `400` → `404`/`409` 분리 제안. 프론트는 `message`만 쓰므로 영향 적음 | 1.2.1.3 |
 | 4 | 프론트 `api.js`에 이메일 인증(`send-code`, `verify`)과 Google 로그인 호출이 없음. 현재 화면으로는 회원가입 불가 | 1.2.1.1, 1.1.2.5 |

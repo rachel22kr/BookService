@@ -63,7 +63,7 @@ npm ci
 npm --prefix frontend ci
 ```
 
-서버는 환경변수로만 설정합니다. 루트 `.env.example`을 `.env`로 복사하고 값을 채우면 로컬에서 자동으로 읽으며, 이미 설정된 환경변수가 우선합니다. `appsettings.json`은 사용하지 않습니다. 주요 변수는 `ConnectionStrings__DefaultConnection`, `Jwt__Key`, `Aladin__TtbKey`, `Resend__ApiKey`, `Resend__From`, `Google__ClientId`, `Google__ClientSecret`, `Google__RedirectUri`, `OAuth__AllowedRedirectOrigins`, `PORT`입니다. 비밀정보는 `frontend/`, `VITE_*`, Git 또는 배포 웹 파일에 복사하지 마세요. 루트와 하위의 `.env`, `.env.*`는 무시하며, 비밀값 없는 `.env.example`만 추적합니다.
+서버는 환경변수로만 설정합니다. 루트 `.env.example`을 `.env`로 복사하고 값을 채우면 로컬에서 자동으로 읽으며, 이미 설정된 환경변수가 우선합니다. `appsettings.json`은 사용하지 않습니다. 주요 변수는 `ConnectionStrings__DefaultConnection`, `Jwt__Key`, `Aladin__TtbKey`, `Kakao__RestApiKey`, `Resend__ApiKey`, `Resend__From`, `Google__ClientId`, `Google__ClientSecret`, `Google__RedirectUri`, `OAuth__AllowedRedirectOrigins`, `PORT`입니다. 비밀정보는 `frontend/`, `VITE_*`, Git 또는 배포 웹 파일에 복사하지 마세요. 루트와 하위의 `.env`, `.env.*`는 무시하며, 비밀값 없는 `.env.example`만 추적합니다.
 
 ### 개발 실행
 
