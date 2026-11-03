@@ -1,5 +1,6 @@
 import { CreateReviewDto } from "../Dtos/CreateReviewDto";
 import { MyReviewDto } from "../Dtos/MyReviewDto";
+import { ReactionSummaryDto, ReactionType } from "../Dtos/ReactionDto";
 import { ReviewDto } from "../Dtos/ReviewDto";
 import { ReviewQueryDto } from "../Dtos/ReviewQueryDto";
 
@@ -8,14 +9,18 @@ export interface IReviewService {
   createReview(userId: number, dto: CreateReviewDto): Promise<ReviewDto>;
 
   // 현재 페이지 이하 + 가까운 페이지 순 N개 (요구사항: 5개)
-  getNearbyReviews(query: ReviewQueryDto, take: number): Promise<ReviewDto[]>;
+  getNearbyReviews(userId: number, query: ReviewQueryDto, take: number): Promise<ReviewDto[]>;
 
   // 현재 페이지 기준 가장 가까운 한줄평 1개
-  getClosestReview(query: ReviewQueryDto): Promise<ReviewDto | null>;
+  getClosestReview(userId: number, query: ReviewQueryDto): Promise<ReviewDto | null>;
 
   // 타임라인 - 현재 페이지 이하 모든 한줄평
-  getTimeline(query: ReviewQueryDto): Promise<ReviewDto[]>;
+  getTimeline(userId: number, query: ReviewQueryDto): Promise<ReviewDto[]>;
 
   // 내가 쓴 한줄평 모아보기
   getMyReviews(userId: number): Promise<MyReviewDto[]>;
+
+  // 반응 추가/취소 (같은 요청을 반복해도 결과 동일). 한줄평이 없으면 null
+  addReaction(userId: number, reviewId: number, type: ReactionType): Promise<ReactionSummaryDto | null>;
+  removeReaction(userId: number, reviewId: number, type: ReactionType): Promise<ReactionSummaryDto | null>;
 }

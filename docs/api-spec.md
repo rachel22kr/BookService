@@ -97,8 +97,17 @@ interface MyBookDto {
 }
 
 // 한줄평
-interface ReviewDto { id: number; bookId: number; writerId: number; page: number; content: string; createdAt: string; }
-interface MyReviewDto { id: number; bookId: number; bookTitle: string; cover: string | null; page: number; content: string; createdAt: string; }
+type ReactionType = "like" | "empathy";   // 좋아요 / 공감
+interface ReviewDto {
+  id: number; bookId: number; writerId: number; page: number; content: string; createdAt: string;
+  likeCount: number; empathyCount: number;
+  myReactions: ReactionType[];   // 조회한 사용자가 누른 반응 (작성 직후에는 [])
+}
+interface MyReviewDto {
+  id: number; bookId: number; bookTitle: string; cover: string | null; page: number; content: string; createdAt: string;
+  likeCount: number; empathyCount: number;
+}
+interface ReactionSummaryDto { reviewId: number; likeCount: number; empathyCount: number; myReactions: ReactionType[]; }
 ```
 
 ## 3. 인증 API
@@ -197,6 +206,8 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 | GET | `/api/review/closest?bookId=&currentPage=` | - | `200 ReviewDto` / `404` |
 | GET | `/api/review/timeline?bookId=&currentPage=` | - | `200 ReviewDto[]` (개수 제한 없음) |
 | GET | `/api/review/mine` | - | `200 MyReviewDto[]` (작성 최신순) |
+| PUT | `/api/review/{reviewId}/reactions/{type}` | - | `200 ReactionSummaryDto` / `404` |
+| DELETE | `/api/review/{reviewId}/reactions/{type}` | - | `200 ReactionSummaryDto` / `404` |
 
 규칙 (스포일러 방지)
 - 조회: 같은 책에서 `page <= currentPage`인 한줄평만, **페이지 내림차순 → 작성 최신순**.
@@ -207,6 +218,19 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 - 한줄평 내용을 입력해주세요. / 페이지는 1 이상이어야 합니다.
 - 위시리스트에 등록된 책에만 한줄평을 작성할 수 있습니다.
 - 현재 페이지(N)보다 뒤의 페이지에는 작성할 수 없습니다. 먼저 진행도를 갱신해주세요.
+
+### 5.1 반응 (좋아요 / 공감)
+
+- `type`은 `like`(좋아요) 또는 `empathy`(공감). 그 외는 `400`.
+- `PUT`은 반응 추가, `DELETE`는 취소. 이미 누른 반응을 다시 `PUT`하거나 누르지 않은 반응을 `DELETE`해도 오류 없이 현재 상태를 돌려준다. 프론트는 버튼 상태에 맞춰 둘 중 하나만 보내면 된다.
+- 한 사용자가 한 한줄평에 좋아요와 공감을 둘 다 누를 수 있다 (종류별 1회).
+- 응답의 `likeCount`, `empathyCount`는 반영 직후의 최신 값이므로 화면 카운트를 이 값으로 바꾸면 된다. 목록 API(`near`, `closest`, `timeline`, `mine`)에도 같은 카운트가 들어 있다.
+- 저장: `ReviewReactions`(누가 어떤 반응을 했는지, `ReviewId+UserId+Type` 유일)에 기록하고, 같은 SQL 문 안에서 `Reviews.LikeCount`/`EmpathyCount`를 증감한다. 동시에 눌러도 카운트와 기록이 어긋나지 않는다.
+
+주요 오류
+- `400` 반응 종류는 like 또는 empathy만 가능합니다.
+- `400` 내가 쓴 한줄평에는 반응할 수 없습니다. (`PUT`만)
+- `404` 한줄평을 찾을 수 없습니다.
 
 ## 6. 외부 도서 검색 API (카카오 + 알라딘 TTB)
 
@@ -294,3 +318,6 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 | 3 | "찾을 수 없음"(`위시리스트에 없는 책입니다`)과 "중복"(`이미 등록된 책`)이 모두 `400` → `404`/`409` 분리 제안. 프론트는 `message`만 쓰므로 영향 적음 | 1.2.1.3 |
 | 4 | 프론트 `api.js`에 이메일 인증(`send-code`, `verify`)과 Google 로그인 호출이 없음. 현재 화면으로는 회원가입 불가 | 1.2.1.1, 1.1.2.5 |
 | 5 | 독서 상태(읽는 중/완독 등) 필드와 API가 없음 | 1.2.1.3, 1.2.1.4 |
+| 6 | 반응 카운트는 응답으로 바로 갱신되지만, 다른 사용자가 누른 반응은 목록을 다시 불러와야 보인다. 화면에 푸시가 필요하면 SSE 추가 검토 | 1.2.4.1, 1.2.4.2 |
+| 7 | 한줄평 조회 API는 요청한 `currentPage`를 그대로 믿음 (내 책장·진행도와 대조하지 않음). 반응 API도 같은 기준으로, 볼 수 있는 한줄평인지 따로 검사하지 않음 | 1.2.4.1 |
+| 8 | 사용자·한줄평 삭제 기능이 생기면 반응 기록은 함께 지워지지만(CASCADE) 카운트는 줄지 않으므로, 그때 카운트 재계산을 같이 넣어야 함 | 1.2.4.1 |

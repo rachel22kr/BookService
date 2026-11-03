@@ -9,6 +9,10 @@ const intQuery = (name: string, def?: number) => ({
   name, in: "query", schema: { type: "integer", format: "int32", ...(def !== undefined ? { default: def } : {}) },
 });
 const strQuery = (name: string, required = false) => ({ name, in: "query", required, schema: { type: "string" } });
+const reactionPath = [
+  { name: "reviewId", in: "path", required: true, schema: { type: "integer", format: "int32" } },
+  { name: "type", in: "path", required: true, schema: { type: "string", enum: ["like", "empathy"] } },
+];
 const bookIdPath = { name: "bookId", in: "path", required: true, schema: { type: "integer", format: "int32" } };
 
 const str = { type: "string" };
@@ -90,6 +94,10 @@ export const swaggerDocument = {
     "/api/Review/mine": {
       get: { tags: ["Review"], responses: ok(arrayOf("MyReviewDto")) },
     },
+    "/api/Review/{reviewId}/reactions/{type}": {
+      put: { tags: ["Review"], description: "반응 추가 (이미 눌렀으면 그대로)", parameters: reactionPath, responses: ok(ref("ReactionSummaryDto")) },
+      delete: { tags: ["Review"], description: "반응 취소 (누르지 않았으면 그대로)", parameters: reactionPath, responses: ok(ref("ReactionSummaryDto")) },
+    },
   },
   components: {
     schemas: {
@@ -119,11 +127,21 @@ export const swaggerDocument = {
       CreateReviewDto: { type: "object", properties: { bookId: int, page: int, content: str } },
       ReviewDto: {
         type: "object",
-        properties: { id: int, bookId: int, writerId: int, page: int, content: str, createdAt: date },
+        properties: {
+          id: int, bookId: int, writerId: int, page: int, content: str, createdAt: date,
+          likeCount: int, empathyCount: int, myReactions: { type: "array", items: str },
+        },
+      },
+      ReactionSummaryDto: {
+        type: "object",
+        properties: { reviewId: int, likeCount: int, empathyCount: int, myReactions: { type: "array", items: str } },
       },
       MyReviewDto: {
         type: "object",
-        properties: { id: int, bookId: int, bookTitle: str, cover: strNull, page: int, content: str, createdAt: date },
+        properties: {
+          id: int, bookId: int, bookTitle: str, cover: strNull, page: int, content: str, createdAt: date,
+          likeCount: int, empathyCount: int,
+        },
       },
     },
     // Swagger에 Bearer 인증 입력란 추가
