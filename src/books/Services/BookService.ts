@@ -4,6 +4,7 @@ import { InvalidOperationError } from "../../Common/Http/Errors";
 import { fetchJsonWithRetry } from "../../Common/Http/ExternalHttp";
 import { InputValidator, isNullOrWhiteSpace } from "../../Common/Validators/InputValidator";
 import { AladinSearchResponse } from "../Dtos/Aladin/AladinSearchResponse";
+import { KakaoBookDocument, KakaoBookResponse } from "../Dtos/Kakao/KakaoBookResponse";
 import { BookDto } from "../Dtos/BookDto";
 import { BookQueryDto } from "../Dtos/BookQueryDto";
 import { BookSearchResultDto } from "../Dtos/BookSearchResultDto";
@@ -18,6 +19,35 @@ function escapeDataString(value: string): string {
 }
 
 const ALADIN = "알라딘 도서 검색";
+const KAKAO = "카카오 도서 검색";
+
+// ISBN-10 → ISBN-13 (978 접두 + 체크 숫자 재계산)
+function toIsbn13(isbn10: string): string {
+  const body = "978" + isbn10.slice(0, 9);
+  const sum = [...body].reduce((acc, d, i) => acc + Number(d) * (i % 2 === 0 ? 1 : 3), 0);
+  return body + ((10 - (sum % 10)) % 10);
+}
+
+// 카카오 isbn 필드("ISBN10 ISBN13")에서 ISBN13 추출. 없으면 ISBN10을 변환, 둘 다 없으면 ""
+function pickIsbn13(isbn: string | undefined): string {
+  const parts = (isbn ?? "").split(/\s+/).filter(Boolean);
+  const isbn13 = parts.find((p) => /^\d{13}$/.test(p));
+  if (isbn13) return isbn13;
+  const isbn10 = parts.find((p) => /^\d{9}[\dX]$/i.test(p));
+  return isbn10 ? toIsbn13(isbn10) : "";
+}
+
+// 카카오 응답 → 우리 DTO (카카오는 페이지 수를 주지 않음 → totalPages=0)
+function fromKakao(doc: KakaoBookDocument): BookSearchResultDto {
+  return {
+    title: doc.title ?? "",
+    author: (doc.authors ?? []).join(", "),
+    publisher: doc.publisher ?? "",
+    totalPages: 0,
+    isbn13: pickIsbn13(doc.isbn),
+    cover: doc.thumbnail ?? "",
+  };
+}
 
 // 알라딘은 키 오류 등을 HTTP 200 + { errorCode, errorMessage } 로 돌려줌
 // 기존처럼 결과 없음으로 처리하되, 원인을 알 수 있게 로그만 남김
@@ -46,6 +76,34 @@ export class BookService implements IBookService {
     // UI 바인딩용 DTO로 변환해서 반환
     const result = await this.db.query<BookDto>(sql, params);
     return result.rows;
+  }
+
+  // 카카오 책 검색 API로 책 검색 (제목 키워드). 페이지 수는 책장 추가 시 알라딘 단건 조회로 채움
+  async searchKakao(keyword: string): Promise<BookSearchResultDto[]> {
+    const url =
+      "https://dapi.kakao.com/v3/search/book" +
+      `?query=${escapeDataString(keyword)}` +
+      "&target=title" +
+      "&size=20";
+
+    const data = await fetchJsonWithRetry<KakaoBookResponse | null>(KAKAO, url, this.kakaoHeaders());
+    return (data?.documents ?? []).map(fromKakao);
+  }
+
+  // 카카오 ISBN 단건 조회 (알라딘에 없는 책의 대체 경로, 페이지 수 X)
+  async lookupKakao(isbn13: string): Promise<BookSearchResultDto | null> {
+    const url =
+      "https://dapi.kakao.com/v3/search/book" +
+      `?query=${escapeDataString(isbn13)}` +
+      "&target=isbn" +
+      "&size=1";
+
+    const data = await fetchJsonWithRetry<KakaoBookResponse | null>(KAKAO, url, this.kakaoHeaders());
+    const doc = data?.documents?.[0];
+    if (!doc) return null;
+
+    const book = fromKakao(doc);
+    return book.isbn13 === isbn13 ? book : null;
   }
 
   // 알라딘 ItemSearch API로 책 검색 (제목 키워드)
@@ -104,6 +162,13 @@ export class BookService implements IBookService {
       isbn13: item.isbn13 ?? "",
       cover: item.cover ?? "",
     };
+  }
+
+  private kakaoHeaders(): RequestInit {
+    const apiKey = this.config.get("Kakao:RestApiKey");
+    if (isNullOrWhiteSpace(apiKey))
+      throw new InvalidOperationError("카카오 REST API 키가 설정되지 않았습니다. (환경변수 Kakao__RestApiKey 확인)");
+    return { headers: { Authorization: `KakaoAK ${apiKey}` } };
   }
 
   private getTtbKey(): string {

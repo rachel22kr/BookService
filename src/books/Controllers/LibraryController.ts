@@ -20,14 +20,14 @@ export function LibraryController(bookService: IBookService): Router {
     }
   }));
 
-  // 알라딘 외부 검색 API (DB에 없는 책 찾을 때, 페이지 수 X)
+  // 카카오 외부 검색 API (DB에 없는 책 찾을 때, 페이지 수 X)
   router.get("/search", action(async (req, res) => {
     const { keyword } = bindQuery<{ keyword: string }>(req, { keyword: "string" }, { keyword: "" });
     if (isNullOrWhiteSpace(keyword))
       return res.status(400).json({ message: "검색어를 입력해주세요." });
 
     try {
-      const result = await bookService.searchAladin(keyword);
+      const result = await bookService.searchKakao(keyword);
       return res.status(200).json(result);
     } catch (ex) {
       if (ex instanceof ExternalServiceError)
