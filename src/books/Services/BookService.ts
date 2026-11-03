@@ -1,6 +1,7 @@
 import { AppDbContext } from "../../Data/AppDbContext";
 import { IConfiguration } from "../../Common/Configuration";
 import { InvalidOperationError } from "../../Common/Http/Errors";
+import { fetchJsonWithRetry } from "../../Common/Http/ExternalHttp";
 import { InputValidator, isNullOrWhiteSpace } from "../../Common/Validators/InputValidator";
 import { AladinSearchResponse } from "../Dtos/Aladin/AladinSearchResponse";
 import { BookDto } from "../Dtos/BookDto";
@@ -16,14 +17,13 @@ function escapeDataString(value: string): string {
   );
 }
 
-// HttpClient.GetStringAsync 대체 (실패 상태코드면 예외)
-async function getString(url: string): Promise<string> {
-  const response = await fetch(url);
-  if (!response.ok)
-    throw new Error(
-      `Response status code does not indicate success: ${response.status} (${response.statusText}).`
-    );
-  return await response.text();
+const ALADIN = "알라딘 도서 검색";
+
+// 알라딘은 키 오류 등을 HTTP 200 + { errorCode, errorMessage } 로 돌려줌
+// 기존처럼 결과 없음으로 처리하되, 원인을 알 수 있게 로그만 남김
+function logAladinError(data: AladinSearchResponse | null): void {
+  if (data?.errorCode !== undefined)
+    console.warn(`[${ALADIN}] errorCode=${data.errorCode} ${data.errorMessage ?? ""}`);
 }
 
 export class BookService implements IBookService {
@@ -63,9 +63,8 @@ export class BookService implements IBookService {
       "&output=js" +
       "&Version=20131101";
 
-    const response = await getString(url);
-
-    const data = JSON.parse(response) as AladinSearchResponse | null;
+    const data = await fetchJsonWithRetry<AladinSearchResponse | null>(ALADIN, url);
+    logAladinError(data);
     if (!data?.item) return [];
 
     // 알라딘 응답 → 우리 DTO로 변환
@@ -92,9 +91,8 @@ export class BookService implements IBookService {
       "&Version=20131101" +
       "&OptResult=itemPage";
 
-    const response = await getString(url);
-
-    const data = JSON.parse(response) as AladinSearchResponse | null;
+    const data = await fetchJsonWithRetry<AladinSearchResponse | null>(ALADIN, url);
+    logAladinError(data);
     const item = data?.item?.[0];
     if (!item) return null;
 
