@@ -11,4 +11,7 @@
 appsettings.Development.json
 appsettings.Local.json
 *.user
-.env
+**/.env
+**/.env.*
+!**/.env.example
+Sync.WinForms/

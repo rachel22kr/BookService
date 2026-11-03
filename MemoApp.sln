@@ -1,0 +1,27 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.5.2.0
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "솔루션 항목", "솔루션 항목", "{2A3A057F-5D22-31FD-628C-DF5EF75AEF1E}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Sync.WinForms", "Sync.WinForms\Sync.WinForms.csproj", "{686E20EA-DA56-5270-459B-1AB1CAD2C4DB}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{686E20EA-DA56-5270-459B-1AB1CAD2C4DB}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{686E20EA-DA56-5270-459B-1AB1CAD2C4DB}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{686E20EA-DA56-5270-459B-1AB1CAD2C4DB}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{686E20EA-DA56-5270-459B-1AB1CAD2C4DB}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {4788F1AF-3397-4252-8CC5-8932714A22A5}
+	EndGlobalSection
+EndGlobal
