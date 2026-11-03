@@ -7,6 +7,7 @@ import { AddMyBookDto } from "../Dtos/AddMyBookDto";
 import { BookSearchResultDto } from "../Dtos/BookSearchResultDto";
 import { MyBookDto } from "../Dtos/MyBookDto";
 import { UpdatePageDto } from "../Dtos/UpdatePageDto";
+import { genreOf } from "../Genre";
 import { IBookService } from "./IBookService";
 import { IMyBookService } from "./IMyBookService";
 
@@ -38,10 +39,11 @@ export class MyBookService implements IMyBookService {
 
       book = (
         await this.db.query<Book>(
-          `INSERT INTO "Books" ("Title", "Author", "TotalPages", "Isbn13", "Publisher", "Cover", "CreatedAt")
-           VALUES ($1, $2, $3, $4, $5, $6, $7)
+          `INSERT INTO "Books" ("Title", "Author", "TotalPages", "Isbn13", "Publisher", "Cover", "Category", "Genre", "CreatedAt")
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
            RETURNING ${BOOK_COLUMNS}`,
-          [found.title, found.author, found.totalPages, found.isbn13, found.publisher, found.cover, new Date()]
+          [found.title, found.author, found.totalPages, found.isbn13, found.publisher, found.cover,
+           found.category || null, genreOf(found.category), new Date()]
         )
       ).rows[0];
     }

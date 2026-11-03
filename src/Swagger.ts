@@ -94,6 +94,22 @@ export const swaggerDocument = {
     "/api/Review/mine": {
       get: { tags: ["Review"], responses: ok(arrayOf("MyReviewDto")) },
     },
+    "/api/taste/genres": {
+      get: { tags: ["Taste"], description: "선호 장르 선택지 (등록된 책 기준)", responses: ok(arrayOf("GenreOptionDto")) },
+    },
+    "/api/taste/me": {
+      get: { tags: ["Taste"], responses: ok(ref("TasteProfileDto")) },
+    },
+    "/api/taste/me/genres": {
+      put: {
+        tags: ["Taste"], description: "선호 장르 전체 교체 (최대 5개)",
+        requestBody: json({ type: "object", properties: { genres: { type: "array", items: str } } }),
+        responses: ok(ref("TasteProfileDto")),
+      },
+    },
+    "/api/taste/recommendations": {
+      get: { tags: ["Taste"], parameters: [intQuery("take", 10)], responses: ok(arrayOf("RecommendationDto")) },
+    },
     "/api/Review/{reviewId}/reactions/{type}": {
       put: { tags: ["Review"], description: "반응 추가 (이미 눌렀으면 그대로)", parameters: reactionPath, responses: ok(ref("ReactionSummaryDto")) },
       delete: { tags: ["Review"], description: "반응 취소 (누르지 않았으면 그대로)", parameters: reactionPath, responses: ok(ref("ReactionSummaryDto")) },
@@ -113,7 +129,7 @@ export const swaggerDocument = {
       BookDto: { type: "object", properties: { id: int, title: str, author: str, totalPages: int, createdAt: date } },
       BookSearchResultDto: {
         type: "object",
-        properties: { title: str, author: str, publisher: str, totalPages: int, isbn13: str, cover: str },
+        properties: { title: str, author: str, publisher: str, totalPages: int, isbn13: str, cover: str, category: str },
       },
       AddMyBookDto: { type: "object", properties: { isbn13: str } },
       UpdatePageDto: { type: "object", properties: { currentPage: int } },
@@ -130,6 +146,23 @@ export const swaggerDocument = {
         properties: {
           id: int, bookId: int, writerId: int, page: int, content: str, createdAt: date,
           likeCount: int, empathyCount: int, myReactions: { type: "array", items: str },
+        },
+      },
+      GenreOptionDto: { type: "object", properties: { genre: str, bookCount: int } },
+      TasteProfileDto: {
+        type: "object",
+        properties: {
+          preferredGenres: { type: "array", items: str },
+          topGenres: { type: "array", items: { type: "object", properties: { genre: str, share: { type: "number" } } } },
+          group: { type: "object", nullable: true, properties: { genre: str, memberCount: int } },
+          similarReaderCount: int,
+        },
+      },
+      RecommendationDto: {
+        type: "object",
+        properties: {
+          bookId: int, title: str, author: str, publisher: strNull, cover: strNull, isbn13: str, totalPages: int,
+          genre: strNull, score: { type: "number" }, reasons: { type: "array", items: str },
         },
       },
       ReactionSummaryDto: {

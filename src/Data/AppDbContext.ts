@@ -7,7 +7,8 @@ import { migrations } from "../Migrations";
 export const BOOK_COLUMNS = `
   "Id" AS id, "Title" AS title, "Author" AS author, "TotalPages" AS "totalPages",
   "Isbn13" AS isbn13, "Publisher" AS publisher, "Cover" AS cover,
-  "Description" AS description, "CreatedAt" AS "createdAt"`;
+  "Description" AS description, "CreatedAt" AS "createdAt",
+  "Category" AS category, "Genre" AS genre`;
 
 export const USER_COLUMNS = `
   "Id" AS id, "Name" AS name, "Email" AS email,
