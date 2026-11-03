@@ -342,7 +342,9 @@ interface RecommendationDto {
 
 - 장르는 알라딘 카테고리의 두 번째 단계다. 예: `국내도서>소설/시/희곡>한국소설` → `소설/시/희곡`.
 - 책장 추가 시 `Books.Category`(원문), `Books.Genre`에 저장한다. 카카오로만 등록된 책은 장르가 없다.
-- 이번 변경 전에 등록된 책은 장르가 비어 있으므로 배포 후 한 번 `npm run backfill:genres`를 실행한다 (알라딘 단건 조회로 채움).
+- 이번 변경 전에 등록된 책은 장르가 비어 있으므로 배포 후 한 번 보정 스크립트를 실행한다. 장르가 비었거나 페이지 수가 0인 책을 알라딘 단건 조회로 채우며, 이미 있는 값은 덮어쓰지 않아 여러 번 실행해도 된다.
+  - 운영 컨테이너: `node dist/scripts/backfillBookDetails.js`
+  - 로컬: `npm run build && npm run backfill:books`
 - 선택지(`/genres`)는 우리 DB에 등록된 책의 장르만 나온다. 책이 적은 초기에는 선택지도 적다.
 
 ### 7.2 선호 장르 저장

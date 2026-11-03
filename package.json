@@ -12,7 +12,7 @@
     "dev:web": "npm --prefix frontend run dev",
     "build:web": "npm --prefix frontend run build",
     "build:all": "npm run build && npm run build:web",
-    "backfill:genres": "tsx src/scripts/backfillBookGenres.ts"
+    "backfill:books": "node dist/scripts/backfillBookDetails.js"
   },
   "engines": {
     "node": ">=20.12"
