@@ -12,6 +12,7 @@ export interface AladinItem {
   publisher?: string;
   isbn13?: string;
   cover?: string;
+  categoryName?: string;     // 예: "국내도서>소설/시/희곡>한국소설"
   subInfo?: AladinSubInfo | null;
 }
 

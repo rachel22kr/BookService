@@ -46,6 +46,7 @@ function fromKakao(doc: KakaoBookDocument): BookSearchResultDto {
     totalPages: 0,
     isbn13: pickIsbn13(doc.isbn),
     cover: doc.thumbnail ?? "",
+    category: "",
   };
 }
 
@@ -133,6 +134,7 @@ export class BookService implements IBookService {
       totalPages: 0,
       isbn13: i.isbn13 ?? "",
       cover: i.cover ?? "",
+      category: i.categoryName ?? "",
     }));
   }
 
@@ -161,6 +163,7 @@ export class BookService implements IBookService {
       totalPages: item.subInfo?.itemPage ?? 0,
       isbn13: item.isbn13 ?? "",
       cover: item.cover ?? "",
+      category: item.categoryName ?? "",
     };
   }
 

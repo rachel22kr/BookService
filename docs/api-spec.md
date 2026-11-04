@@ -6,7 +6,7 @@
 - 기준: `main` 백엔드(Node.js + Express, 5da44e7), `frontend` 브랜치 `frontend/src/api.js`(19be7e4)
 - 백엔드 프레임워크: **Express 유지** (2026-10-30 결정, WBS의 NestJS 전환 계획 대체)
 
-현재 코드에 구현된 규격을 정리한 문서이다. 변경이 필요한 부분은 [7. 규격 이슈 및 후속 작업](#7-규격-이슈-및-후속-작업)에 따로 모았다.
+현재 코드에 구현된 규격을 정리한 문서이다. 변경이 필요한 부분은 [8. 규격 이슈 및 후속 작업](#8-규격-이슈-및-후속-작업)에 따로 모았다.
 
 ## 1. 공통 규칙
 
@@ -82,6 +82,7 @@ interface BookSearchResultDto {
   totalPages: number;   // 검색(/search)에서는 항상 0, 단건 조회(/lookup)에서만 실제 값
   isbn13: string;       // 책장 추가 시 키. ISBN이 없는 책은 "" (추가 불가)
   cover: string;        // 표지 이미지 URL
+  category: string;     // 알라딘 카테고리 원문. 카카오 검색 결과는 항상 ""
 }
 
 // DB에 등록된 책
@@ -97,8 +98,17 @@ interface MyBookDto {
 }
 
 // 한줄평
-interface ReviewDto { id: number; bookId: number; writerId: number; page: number; content: string; createdAt: string; }
-interface MyReviewDto { id: number; bookId: number; bookTitle: string; cover: string | null; page: number; content: string; createdAt: string; }
+type ReactionType = "like" | "empathy";   // 좋아요 / 공감
+interface ReviewDto {
+  id: number; bookId: number; writerId: number; page: number; content: string; createdAt: string;
+  likeCount: number; empathyCount: number;
+  myReactions: ReactionType[];   // 조회한 사용자가 누른 반응 (작성 직후에는 [])
+}
+interface MyReviewDto {
+  id: number; bookId: number; bookTitle: string; cover: string | null; page: number; content: string; createdAt: string;
+  likeCount: number; empathyCount: number;
+}
+interface ReactionSummaryDto { reviewId: number; likeCount: number; empathyCount: number; myReactions: ReactionType[]; }
 ```
 
 ## 3. 인증 API
@@ -237,6 +247,8 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 | GET | `/api/review/closest?bookId=&currentPage=` | - | `200 ReviewDto` / `404` |
 | GET | `/api/review/timeline?bookId=&currentPage=` | - | `200 ReviewDto[]` (개수 제한 없음) |
 | GET | `/api/review/mine` | - | `200 MyReviewDto[]` (작성 최신순) |
+| PUT | `/api/review/{reviewId}/reactions/{type}` | - | `200 ReactionSummaryDto` / `404` |
+| DELETE | `/api/review/{reviewId}/reactions/{type}` | - | `200 ReactionSummaryDto` / `404` |
 
 규칙 (스포일러 방지)
 - 조회: 같은 책에서 `page <= currentPage`인 한줄평만, **페이지 내림차순 → 작성 최신순**.
@@ -247,6 +259,19 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 - 한줄평 내용을 입력해주세요. / 페이지는 1 이상이어야 합니다.
 - 위시리스트에 등록된 책에만 한줄평을 작성할 수 있습니다.
 - 현재 페이지(N)보다 뒤의 페이지에는 작성할 수 없습니다. 먼저 진행도를 갱신해주세요.
+
+### 5.1 반응 (좋아요 / 공감)
+
+- `type`은 `like`(좋아요) 또는 `empathy`(공감). 그 외는 `400`.
+- `PUT`은 반응 추가, `DELETE`는 취소. 이미 누른 반응을 다시 `PUT`하거나 누르지 않은 반응을 `DELETE`해도 오류 없이 현재 상태를 돌려준다. 프론트는 버튼 상태에 맞춰 둘 중 하나만 보내면 된다.
+- 한 사용자가 한 한줄평에 좋아요와 공감을 둘 다 누를 수 있다 (종류별 1회).
+- 응답의 `likeCount`, `empathyCount`는 반영 직후의 최신 값이므로 화면 카운트를 이 값으로 바꾸면 된다. 목록 API(`near`, `closest`, `timeline`, `mine`)에도 같은 카운트가 들어 있다.
+- 저장: `ReviewReactions`(누가 어떤 반응을 했는지, `ReviewId+UserId+Type` 유일)에 기록하고, 같은 SQL 문 안에서 `Reviews.LikeCount`/`EmpathyCount`를 증감한다. 동시에 눌러도 카운트와 기록이 어긋나지 않는다.
+
+주요 오류
+- `400` 반응 종류는 like 또는 empathy만 가능합니다.
+- `400` 내가 쓴 한줄평에는 반응할 수 없습니다. (`PUT`만)
+- `404` 한줄평을 찾을 수 없습니다.
 
 ## 6. 외부 도서 검색 API (카카오 + 알라딘 TTB)
 
@@ -325,7 +350,72 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 
 재시도 시 서버 콘솔에 `[카카오 도서 검색] HTTP 503 → 312ms 후 재시도 (2/3)` 형식으로 기록된다 (알라딘은 `[알라딘 도서 검색]`).
 
-## 7. 규격 이슈 및 후속 작업
+## 7. 취향 · 추천 API
+
+모두 인증 필요.
+
+| Method | Path | 요청 | 응답 |
+| --- | --- | --- | --- |
+| GET | `/api/taste/genres` | - | `200 GenreOptionDto[]` (책 많은 순) |
+| GET | `/api/taste/me` | - | `200 TasteProfileDto` |
+| PUT | `/api/taste/me/genres` | `{ genres: string[] }` | `200 TasteProfileDto` |
+| GET | `/api/taste/recommendations?take=10` | - | `200 RecommendationDto[]` |
+
+```ts
+interface GenreOptionDto { genre: string; bookCount: number; }
+interface TasteProfileDto {
+  preferredGenres: string[];                       // 마이페이지에서 고른 선호 장르 (고른 순서)
+  topGenres: { genre: string; share: number }[];   // 취향 상위 5개 장르, share = 전체 대비 비율 (0~1)
+  group: { genre: string; memberCount: number } | null;  // 취향 그룹. 취향 정보가 없으면 null
+  similarReaderCount: number;                      // 취향이 비슷한 독자 수 (최대 20)
+}
+interface RecommendationDto {
+  bookId: number; title: string; author: string; publisher: string | null; cover: string | null;
+  isbn13: string;        // 책장 추가: POST /api/mybooks { isbn13 }
+  totalPages: number; genre: string | null;
+  score: number;         // 0~1, 높은 순으로 정렬됨
+  reasons: string[];     // 예: "관심 장르 '소설/시/희곡'", "취향이 비슷한 독자 2명이 읽은 책", "3명이 읽고 있는 책"
+}
+```
+
+### 7.1 장르
+
+- 장르는 알라딘 카테고리의 두 번째 단계다. 예: `국내도서>소설/시/희곡>한국소설` → `소설/시/희곡`.
+- 책장 추가 시 `Books.Category`(원문), `Books.Genre`에 저장한다. 카카오로만 등록된 책은 장르가 없다.
+- 이번 변경 전에 등록된 책은 장르가 비어 있으므로 배포 후 한 번 보정 스크립트를 실행한다. 장르가 비었거나 페이지 수가 0인 책을 알라딘 단건 조회로 채우며, 이미 있는 값은 덮어쓰지 않아 여러 번 실행해도 된다.
+  - 운영 컨테이너: `node dist/scripts/backfillBookDetails.js`
+  - 로컬: `npm run build && npm run backfill:books`
+- 선택지(`/genres`)는 우리 DB에 등록된 책의 장르만 나온다. 책이 적은 초기에는 선택지도 적다.
+
+### 7.2 선호 장르 저장
+
+- 보낸 목록으로 **전체 교체**한다. 빈 배열이면 모두 해제.
+- 앞뒤 공백 제거, 중복 제거 후 최대 **5개**, 각 **30자** 이하. 위반 시 `400 { message }`.
+- 선택지에 없는 장르도 저장은 되지만, 그 장르의 책이 등록되기 전까지는 추천에 영향이 없다.
+
+### 7.3 계산 방식
+
+취향 벡터 (사용자별 장르 가중치 합)
+
+| 신호 | 가중치 |
+| --- | --- |
+| 선호 장르 | 3 |
+| 책장에 담은 책 | 1 + 읽은 비율(0~1) |
+| 한줄평 1개 | 0.5 |
+| 다른 사람 한줄평에 남긴 반응 1개 | 0.25 |
+
+- **취향 그룹**: 가중치가 가장 큰 장르. 대표 장르가 같은 사용자끼리 한 그룹 (`memberCount`는 나 포함).
+- **비슷한 독자**: 취향 벡터의 코사인 유사도가 0보다 큰 상위 20명.
+- **추천 점수** = 장르 일치 × 0.5 + 비슷한 독자가 읽은 책 × 0.35 + 인기 × 0.15 (각 0~1)
+  - 장르 일치: 그 책 장르의 내 가중치 ÷ 내 최대 가중치
+  - 비슷한 독자: 그 책을 읽은 비슷한 독자의 유사도 합 ÷ 비슷한 독자 전체의 유사도 합
+  - 인기: log(1 + 읽은 사람 수) ÷ log(1 + 가장 많이 읽힌 책의 읽은 사람 수)
+  - "읽은 책" = 책장에 있거나 한줄평을 쓴 책. 내가 이미 읽은 책과 ISBN13이 없는 책은 제외
+- 취향 정보가 전혀 없는 신규 사용자는 인기 점수만으로 추천한다.
+- 후보는 우리 DB에 등록된 책(누군가 책장에 담은 책)뿐이다. 외부 API의 신간·베스트셀러는 포함하지 않는다.
+- 요청마다 전체 사용자 신호를 읽어 메모리에서 계산한다. 사용자가 수천 명 규모를 넘으면 캐시나 사전 계산이 필요하다 (1.3.1.3 성능 검증 때 확인).
+
+## 8. 규격 이슈 및 후속 작업
 
 | # | 내용 | 관련 WBS |
 | --- | --- | --- |
@@ -334,3 +424,6 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 | 3 | "찾을 수 없음"(`위시리스트에 없는 책입니다`)과 "중복"(`이미 등록된 책`)이 모두 `400` → `404`/`409` 분리 제안. 프론트는 `message`만 쓰므로 영향 적음 | 1.2.1.3 |
 | 4 | 프론트 `api.js`에 이메일 인증(`send-code`, `verify`)과 Google 로그인 호출이 없음. 현재 화면으로는 회원가입 불가 | 1.2.1.1, 1.1.2.5 |
 | 5 | 독서 상태(읽는 중/완독 등) 필드와 API가 없음 | 1.2.1.3, 1.2.1.4 |
+| 6 | 반응 카운트는 응답으로 바로 갱신되지만, 다른 사용자가 누른 반응은 목록을 다시 불러와야 보인다. 화면에 푸시가 필요하면 SSE 추가 검토 | 1.2.4.1, 1.2.4.2 |
+| 7 | 한줄평 조회 API는 요청한 `currentPage`를 그대로 믿음 (내 책장·진행도와 대조하지 않음). 반응 API도 같은 기준으로, 볼 수 있는 한줄평인지 따로 검사하지 않음 | 1.2.4.1 |
+| 8 | 사용자·한줄평 삭제 기능이 생기면 반응 기록은 함께 지워지지만(CASCADE) 카운트는 줄지 않으므로, 그때 카운트 재계산을 같이 넣어야 함 | 1.2.4.1 |

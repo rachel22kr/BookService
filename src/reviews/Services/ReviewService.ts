@@ -5,9 +5,18 @@ import { BadHttpRequestError, InvalidOperationError } from "../../Common/Http/Er
 import { isNullOrWhiteSpace } from "../../Common/Validators/InputValidator";
 import { CreateReviewDto } from "../Dtos/CreateReviewDto";
 import { MyReviewDto } from "../Dtos/MyReviewDto";
+import { ReactionSummaryDto, ReactionType } from "../Dtos/ReactionDto";
 import { ReviewDto } from "../Dtos/ReviewDto";
 import { ReviewQueryDto } from "../Dtos/ReviewQueryDto";
 import { IReviewService } from "./IReviewService";
+
+// 반응 종류 → 집계 컬럼 (SQL에 직접 들어가므로 이 표에 있는 값만 사용)
+const COUNT_COLUMN: Record<ReactionType, string> = { like: "LikeCount", empathy: "EmpathyCount" };
+
+// 조회한 사용자가 누른 반응 목록 ($userParam = 사용자 ID 파라미터 번호)
+const myReactionsColumn = (userParam: number) => `
+  COALESCE((SELECT array_agg(rr."Type" ORDER BY rr."Type") FROM "ReviewReactions" rr
+            WHERE rr."ReviewId" = "Reviews"."Id" AND rr."UserId" = $${userParam}), '{}') AS "myReactions"`;
 
 export class ReviewService implements IReviewService {
   constructor(private readonly db: AppDbContext) {}
@@ -45,7 +54,7 @@ export class ReviewService implements IReviewService {
       throw new BadHttpRequestError(`페이지는 총 페이지 수(${book.totalPages})를 넘을 수 없습니다.`);
 
     const review = (
-      await this.db.query<ReviewDto>(
+      await this.db.query<Omit<ReviewDto, "myReactions">>(
         `INSERT INTO "Reviews" ("BookId", "WriterId", "Page", "Content", "CreatedAt")
          VALUES ($1, $2, $3, $4, $5)
          RETURNING ${REVIEW_COLUMNS}`,
@@ -53,29 +62,30 @@ export class ReviewService implements IReviewService {
       )
     ).rows[0];
 
-    return review;
+    return { ...review, myReactions: [] };
   }
 
   // 현재 페이지 이하 + 가까운 페이지 순 N개 (스포 방지 핵심)
-  async getNearbyReviews(query: ReviewQueryDto, take: number): Promise<ReviewDto[]> {
+  async getNearbyReviews(userId: number, query: ReviewQueryDto, take: number): Promise<ReviewDto[]> {
     if (take <= 0) take = 5;
 
-    return await this.queryBase(query, take);
+    return await this.queryBase(userId, query, take);
   }
 
-  async getClosestReview(query: ReviewQueryDto): Promise<ReviewDto | null> {
-    const rows = await this.queryBase(query, 1);
+  async getClosestReview(userId: number, query: ReviewQueryDto): Promise<ReviewDto | null> {
+    const rows = await this.queryBase(userId, query, 1);
     return rows[0] ?? null;
   }
 
-  async getTimeline(query: ReviewQueryDto): Promise<ReviewDto[]> {
-    return await this.queryBase(query);
+  async getTimeline(userId: number, query: ReviewQueryDto): Promise<ReviewDto[]> {
+    return await this.queryBase(userId, query);
   }
 
   async getMyReviews(userId: number): Promise<MyReviewDto[]> {
     const result = await this.db.query<MyReviewDto>(
       `SELECT r."Id" AS id, b."Id" AS "bookId", b."Title" AS "bookTitle", b."Cover" AS cover,
-              r."Page" AS page, r."Content" AS content, r."CreatedAt" AS "createdAt"
+              r."Page" AS page, r."Content" AS content, r."CreatedAt" AS "createdAt",
+              r."LikeCount" AS "likeCount", r."EmpathyCount" AS "empathyCount"
        FROM "Reviews" r
        INNER JOIN "Books" b ON r."BookId" = b."Id"
        WHERE r."WriterId" = $1
@@ -85,15 +95,71 @@ export class ReviewService implements IReviewService {
     return result.rows;
   }
 
+  // 반응 추가: 이미 누른 반응이면 그대로 (카운트는 실제로 추가된 경우에만 +1)
+  async addReaction(userId: number, reviewId: number, type: ReactionType): Promise<ReactionSummaryDto | null> {
+    const review = (
+      await this.db.query<{ writerId: number }>(`SELECT "WriterId" AS "writerId" FROM "Reviews" WHERE "Id" = $1`, [reviewId])
+    ).rows[0];
+    if (!review) return null;
+    if (review.writerId === userId)
+      throw new BadHttpRequestError("내가 쓴 한줄평에는 반응할 수 없습니다.");
+
+    // 반응 저장과 카운트 갱신을 한 문장으로 처리 (동시 요청에도 카운트가 어긋나지 않음)
+    const column = COUNT_COLUMN[type];
+    const result = await this.db.query<{ likeCount: number; empathyCount: number }>(
+      `WITH inserted AS (
+         INSERT INTO "ReviewReactions" ("ReviewId", "UserId", "Type", "CreatedAt")
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT ("ReviewId", "UserId", "Type") DO NOTHING
+         RETURNING 1
+       )
+       UPDATE "Reviews" SET "${column}" = "${column}" + (SELECT COUNT(*) FROM inserted)::int
+       WHERE "Id" = $1
+       RETURNING "LikeCount" AS "likeCount", "EmpathyCount" AS "empathyCount"`,
+      [reviewId, userId, type, new Date()]
+    );
+    return await this.toSummary(userId, reviewId, result.rows[0]);
+  }
+
+  // 반응 취소: 누르지 않은 반응이면 그대로
+  async removeReaction(userId: number, reviewId: number, type: ReactionType): Promise<ReactionSummaryDto | null> {
+    const column = COUNT_COLUMN[type];
+    const result = await this.db.query<{ likeCount: number; empathyCount: number }>(
+      `WITH deleted AS (
+         DELETE FROM "ReviewReactions"
+         WHERE "ReviewId" = $1 AND "UserId" = $2 AND "Type" = $3
+         RETURNING 1
+       )
+       UPDATE "Reviews" SET "${column}" = "${column}" - (SELECT COUNT(*) FROM deleted)::int
+       WHERE "Id" = $1
+       RETURNING "LikeCount" AS "likeCount", "EmpathyCount" AS "empathyCount"`,
+      [reviewId, userId, type]
+    );
+    return await this.toSummary(userId, reviewId, result.rows[0]);
+  }
+
+  private async toSummary(
+    userId: number,
+    reviewId: number,
+    counts: { likeCount: number; empathyCount: number } | undefined
+  ): Promise<ReactionSummaryDto | null> {
+    if (!counts) return null;
+    const mine = await this.db.query<{ type: ReactionType }>(
+      `SELECT "Type" AS type FROM "ReviewReactions" WHERE "ReviewId" = $1 AND "UserId" = $2 ORDER BY "Type"`,
+      [reviewId, userId]
+    );
+    return { reviewId, ...counts, myReactions: mine.rows.map((r) => r.type) };
+  }
+
   // 같은 책 & 현재 페이지 이하 → 페이지 가까운 순 → 최신순
-  private async queryBase(query: ReviewQueryDto, take?: number): Promise<ReviewDto[]> {
-    const params: unknown[] = [query.bookId, query.currentPage];
-    let sql = `SELECT ${REVIEW_COLUMNS} FROM "Reviews"
+  private async queryBase(userId: number, query: ReviewQueryDto, take?: number): Promise<ReviewDto[]> {
+    const params: unknown[] = [query.bookId, query.currentPage, userId];
+    let sql = `SELECT ${REVIEW_COLUMNS}, ${myReactionsColumn(3)} FROM "Reviews"
                WHERE "BookId" = $1 AND "Page" <= $2
                ORDER BY "Page" DESC, "CreatedAt" DESC`;
     if (take !== undefined) {
       params.push(take);
-      sql += ` LIMIT $3`;
+      sql += ` LIMIT $4`;
     }
     const result = await this.db.query<ReviewDto>(sql, params);
     return result.rows;

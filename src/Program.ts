@@ -20,6 +20,8 @@ import { LibraryController } from "./books/Controllers/LibraryController";
 import { MyBookController } from "./books/Controllers/MyBookController";
 import { ReviewService } from "./reviews/Services/ReviewService";
 import { ReviewController } from "./reviews/Controllers/ReviewController";
+import { TasteController } from "./taste/Controllers/TasteController";
+import { TasteService } from "./taste/Services/TasteService";
 import { swaggerDocument } from "./Swagger";
 
 async function main() {
@@ -36,6 +38,7 @@ async function main() {
   const bookService = new BookService(db, configuration);
   const myBookService = new MyBookService(db, bookService);
   const reviewService = new ReviewService(db);
+  const tasteService = new TasteService(db);
 
   // 3. JWT 인증
   const jwtKey = configuration.get("Jwt:Key");
@@ -66,6 +69,7 @@ async function main() {
   app.use("/api/library", LibraryController(bookService));
   app.use("/api/mybooks", MyBookController(myBookService, authorize));
   app.use("/api/review", ReviewController(reviewService, authorize));
+  app.use("/api/taste", TasteController(tasteService, authorize));
 
   // 잘못된 JSON 본문 → ProblemDetails
   app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {

@@ -7,4 +7,6 @@ export interface MyReviewDto {
   page: number;
   content: string;
   createdAt: Date;
+  likeCount: number;
+  empathyCount: number;
 }
