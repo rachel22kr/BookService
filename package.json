@@ -12,7 +12,8 @@
     "dev:web": "npm --prefix frontend run dev",
     "build:web": "npm --prefix frontend run build",
     "build:all": "npm run build && npm run build:web",
-    "backfill:books": "node dist/scripts/backfillBookDetails.js"
+    "backfill:books": "node dist/scripts/backfillBookDetails.js",
+    "perf": "node tests/perf/perf.mjs"
   },
   "engines": {
     "node": ">=20.12"
