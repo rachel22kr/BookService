@@ -43,7 +43,7 @@ export class EmailVerificationService {
     if (!EMAIL_PATTERN.test(email))
       throw new BadHttpRequestError("올바른 이메일 형식이 아닙니다.");
 
-    const existing = await this.db.query(`SELECT 1 FROM "Users" WHERE LOWER("Email") = $1 LIMIT 1`, [email]);
+    const existing = await this.db.query(`SELECT 1 FROM "Users" WHERE "Email" = $1 LIMIT 1`, [email]);
     if ((existing.rowCount ?? 0) > 0)
       throw new InvalidOperationError("이미 가입된 이메일입니다.");
 
