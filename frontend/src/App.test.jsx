@@ -52,6 +52,40 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('React migration', () => {
+  it('fetches current ownership on search reentry and a full app remount', async () => {
+    session(); const actor = userEvent.setup();
+    const view = render(<App />);
+    await screen.findByText(book.title);
+    await actor.click(screen.getByRole('button', { name: '책 검색' }));
+    await actor.type(screen.getByRole('textbox', { name: '책 제목' }), '검색{Enter}');
+    expect((await screen.findByRole('button', { name: '+ 내 책장에 추가' })).disabled).toBe(false);
+    await actor.click(screen.getByRole('button', { name: '내 책장', exact: true }));
+    await screen.findByText(book.title);
+    // Simulate a completed addition elsewhere while the search screen is absent.
+    shelf = [{ ...current, isbn13: '9780000000000' }];
+    await actor.click(screen.getByRole('button', { name: '책 검색' }));
+    await actor.type(screen.getByRole('textbox', { name: '책 제목' }), '검색{Enter}');
+    expect((await screen.findByRole('button', { name: '✓ 내 책장에 있음' })).disabled).toBe(true);
+    view.unmount();
+    render(<App />);
+    await screen.findByText(book.title);
+    await actor.click(screen.getByRole('button', { name: '책 검색' }));
+    await actor.type(screen.getByRole('textbox', { name: '책 제목' }), '검색{Enter}');
+    expect((await screen.findByRole('button', { name: '✓ 내 책장에 있음' })).disabled).toBe(true);
+    expect(calls.filter(call => call.path === '/api/mybooks' && !call.options.method)).toHaveLength(6);
+    expect(calls.some(call => call.options.method === 'POST')).toBe(false);
+  });
+
+  it('keeps the existing session expiry handling for the search ownership request', async () => {
+    session(); const actor = userEvent.setup(); render(<App />);
+    await screen.findByText(book.title);
+    failShelf = true;
+    await actor.click(screen.getByRole('button', { name: '책 검색' }));
+    await screen.findByLabelText('이메일');
+    expect(localStorage.getItem('token')).toBeNull();
+    expect(screen.getByText('로그인이 만료되었습니다. 다시 로그인해주세요.')).toBeTruthy();
+  });
+
   it('validates signup, stores the existing auth contract, restores login, and logs out', async () => {
     const actor = userEvent.setup();
     const view = render(<App />);
