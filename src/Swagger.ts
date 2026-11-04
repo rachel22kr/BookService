@@ -129,7 +129,7 @@ export const swaggerDocument = {
       BookDto: { type: "object", properties: { id: int, title: str, author: str, totalPages: int, createdAt: date } },
       BookSearchResultDto: {
         type: "object",
-        properties: { title: str, author: str, publisher: str, totalPages: int, isbn13: str, cover: str, category: str },
+        properties: { title: str, author: str, publisher: str, totalPages: int, isbn13: str, cover: str, category: str, genre: str },
       },
       AddMyBookDto: { type: "object", properties: { isbn13: str } },
       UpdatePageDto: { type: "object", properties: { currentPage: int } },

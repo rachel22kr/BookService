@@ -76,13 +76,14 @@
 interface UserDto { id: number; name: string; email: string; createdAt: string; }
 interface AuthResponse { user: UserDto; accessToken: string; }
 
-// 외부(카카오 검색 / 알라딘 단건 조회) 결과 — DB 등록 전
+// 외부(카카오 검색 / 카카오+국립중앙도서관 단건 조회) 결과 — DB 등록 전
 interface BookSearchResultDto {
   title: string; author: string; publisher: string;
   totalPages: number;   // 검색(/search)에서는 항상 0, 단건 조회(/lookup)에서만 실제 값
   isbn13: string;       // 책장 추가 시 키. ISBN이 없는 책은 "" (추가 불가)
   cover: string;        // 표지 이미지 URL
-  category: string;     // 알라딘 카테고리 원문. 카카오 검색 결과는 항상 ""
+  category: string;     // 분류 원문 (예: "KDC 813.7"). 검색 결과·정보 없음은 ""
+  genre: string;        // 장르 (예: "소설", 7.1 참고). 검색 결과·정보 없음은 ""
 }
 
 // DB에 등록된 책
@@ -206,7 +207,7 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 | Method | Path | 인증 | 요청 | 응답 |
 | --- | --- | --- | --- | --- |
 | GET | `/api/library/search?keyword=` | - | 제목 키워드 | `200 BookSearchResultDto[]` (최대 20건, 카카오) |
-| GET | `/api/library/lookup?isbn=` | - | ISBN13 | `200 BookSearchResultDto` / `404` (알라딘) |
+| GET | `/api/library/lookup?isbn=` | - | ISBN13 | `200 BookSearchResultDto` / `404` (카카오 + 국립중앙도서관) |
 | GET | `/api/library?searchKeyword=&sortBy=` | - | 선택 | `200 BookDto[]` (우리 DB 기준) |
 
 - `keyword`, `isbn`이 비어 있으면 `400 { message }`.
@@ -226,13 +227,13 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 
 규칙
 - 책장은 사용자당 **최대 3권**.
-- 책장 추가 시 DB에 없는 책이면 알라딘 단건 조회로 페이지 수까지 받아 `Books`에 저장한다 (ISBN13 기준 중복 제거). 알라딘에 **없는 책만** 카카오 ISBN 조회로 저장하며, 이때 `totalPages`는 0. 알라딘 장애(502/504)나 키 미설정(400)은 그대로 오류로 돌려준다 (카카오로 저장하면 페이지 수 0인 책이 DB에 계속 남기 때문).
+- 책장 추가 시 DB에 없는 책이면 카카오(제목·저자·표지)와 국립중앙도서관(페이지 수·장르)을 함께 조회해 `Books`에 저장한다 (ISBN13 기준 중복 제거). 국립중앙도서관이 실패하거나 키가 없으면 `totalPages=0`, 장르 없이 저장하고 나중에 보정 스크립트로 채운다 (7.1). 카카오 장애는 그대로 502/504.
 - `currentPage`는 0 이상, `totalPages`가 0보다 크면 그 이하.
 
 주요 오류 (모두 `400 { message }`)
 - 책장에는 최대 3권까지 담을 수 있습니다.
 - 이미 위시리스트에 등록된 책입니다.
-- 해당 책 정보를 찾을 수 없습니다. (알라딘·카카오 모두 없음)
+- 해당 책 정보를 찾을 수 없습니다. (카카오·국립중앙도서관 모두 없음)
 - 위시리스트에 없는 책입니다.
 - 페이지는 0 이상이어야 합니다. / 페이지는 총 페이지 수(N)를 넘을 수 없습니다.
 
@@ -273,28 +274,32 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 - `400` 내가 쓴 한줄평에는 반응할 수 없습니다. (`PUT`만)
 - `404` 한줄평을 찾을 수 없습니다.
 
-## 6. 외부 도서 검색 API (카카오 + 알라딘 TTB)
+## 6. 외부 도서 API (카카오 + 국립중앙도서관)
 
-검색은 **카카오**, 페이지 수는 **알라딘** 단건 조회로 채운다. 카카오 책 검색 API는 페이지 수를 주지 않기 때문이다.
+검색과 기본 정보는 **카카오**, 페이지 수와 장르는 **국립중앙도서관 ISBN 서지정보**로 채운다. 카카오 책 검색 API는 페이지 수·분류를 주지 않기 때문이다.
+
+> 알라딘 OpenAPI는 종료되었다. 2026-11-03 실제 키로 호출하면 `errorCode=999 www.aladin.co.kr 도메인을 통한 OpenAPI서비스는 종료되었습니다.`가 오며 `aladin.co.kr`, `ttb.aladin.co.kr`도 같다. 알라딘 연동 코드와 `Aladin__TtbKey`는 제거했다.
 
 ### 6.1 설정
 
-- 카카오: 환경변수 `Kakao__RestApiKey` (Kakao Developers 앱의 REST API 키). 요청 헤더 `Authorization: KakaoAK {키}`. 없으면 검색 시 `400 { message: "카카오 REST API 키가 설정되지 않았습니다…" }`.
-- 알라딘: 환경변수 `Aladin__TtbKey`. 없으면 `/lookup`과 새 책의 책장 추가 시 `400 { message: "알라딘 TTBKey가 설정되지 않았습니다…" }`. 응답 형식은 `output=js`(JSON), `Version=20131101`.
+- 카카오: 환경변수 `Kakao__RestApiKey` (Kakao Developers 앱의 REST API 키). 요청 헤더 `Authorization: KakaoAK {키}`. 없으면 검색·단건 조회·새 책 추가 시 `400 { message: "카카오 REST API 키가 설정되지 않았습니다…" }`.
+- 국립중앙도서관: 환경변수 `Nl__CertKey` (nl.go.kr Open API 인증키). **선택**. 없으면 호출하지 않고 페이지 수 0·장르 없이 진행한다.
 
 ### 6.2 호출 규격
 
 | 용도 | 외부 API | 주요 파라미터 | 우리 API |
 | --- | --- | --- | --- |
 | 제목 검색 | 카카오 `GET dapi.kakao.com/v3/search/book` | `query`, `target=title`, `size=20` | `/api/library/search` |
-| ISBN 단건 조회 (페이지 수) | 알라딘 `ItemLookUp.aspx` | `itemIdType=ISBN13`, `ItemId`, `OptResult=itemPage` | `/api/library/lookup`, 책장 추가 |
-| ISBN 단건 조회 (대체) | 카카오 `GET dapi.kakao.com/v3/search/book` | `query={ISBN13}`, `target=isbn`, `size=1` | 책장 추가 (알라딘에 없는 책만) |
+| ISBN 단건 조회 (기본 정보) | 카카오 `GET dapi.kakao.com/v3/search/book` | `query={ISBN13}`, `target=isbn`, `size=1` | `/api/library/lookup`, 책장 추가 |
+| ISBN 단건 조회 (페이지 수·분류) | 국립중앙도서관 `GET www.nl.go.kr/seoji/SearchApi.do` | `cert_key`, `result_style=json`, `page_no=1`, `page_size=10`, `isbn` | `/api/library/lookup`, 책장 추가, 보정 스크립트 |
 
-알라딘 `ItemSearch.aspx`(제목 검색)는 더 이상 쓰지 않는다. `BookService.searchAladin`은 남아 있지만 호출하는 곳이 없다.
+- 두 단건 조회는 동시에 호출한다.
+- 국립중앙도서관 `isbn`은 앞부분 일치 검색이라 결과 중 `EA_ISBN`이 요청과 정확히 같은 것만 쓴다.
+- 국립중앙도서관 오류는 HTTP 200 + `{ "RESULT": "ERROR", "ERR_CODE": "011", "ERR_MESSAGE": "유효하지 않은 인증키 값입니다." }` 형식이다 (실제 응답으로 확인). 코드: `010` 키 없음, `011` 키 오류, `012` 필수값 없음, `013` 페이지 크기 초과, `000` 시스템 오류.
 
 ### 6.3 필드 매핑
 
-카카오 검색 (`/search`)
+카카오 (`/search`, 단건 조회의 기본 정보)
 
 | 카카오 응답 | 우리 필드 | 비고 |
 | --- | --- | --- |
@@ -303,18 +308,15 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 | `documents[].publisher` | `publisher` | 없으면 `""` |
 | `documents[].isbn` | `isbn13` | `"ISBN10 ISBN13"` 공백 구분. ISBN13 우선, ISBN10만 있으면 ISBN13으로 변환, 둘 다 없으면 `""` |
 | `documents[].thumbnail` | `cover` | 없으면 `""` |
-| - | `totalPages` | 항상 0 |
+| - | `totalPages`, `category`, `genre` | 검색 결과에서는 항상 `0`, `""`, `""` |
 
-알라딘 단건 조회 (`/lookup`, 책장 추가)
+국립중앙도서관 (단건 조회의 페이지 수·분류)
 
-| 알라딘 응답 | 우리 필드 | 비고 |
+| 서지정보 응답 (`docs[]`) | 우리 필드 | 비고 |
 | --- | --- | --- |
-| `item[].title` | `title` | 없으면 `""` |
-| `item[].author` | `author` | 없으면 `""` |
-| `item[].publisher` | `publisher` | 없으면 `""` |
-| `item[].isbn13` | `isbn13` | 없으면 `""` |
-| `item[].cover` | `cover` | 없으면 `""` |
-| `item[].subInfo.itemPage` | `totalPages` | **단건 조회에서만** 제공. 검색은 항상 0 |
+| `PAGE` | `totalPages` | 쪽수 문자열에서 숫자 추출 (`"304 p."` → 304). 없거나 20000 이상이면 0 |
+| `KDC` | `category`, `genre` | `category`는 `"KDC 813.7"`, `genre`는 7.1 규칙 |
+| `TITLE`, `AUTHOR`, `PUBLISHER`, `TITLE_URL` | `title`, `author`, `publisher`, `cover` | 카카오에 값이 없을 때만 사용 |
 
 ### 6.4 처리 흐름
 
@@ -322,15 +324,16 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 [검색 화면] keyword ──> GET /api/library/search ──> 카카오 책 검색 ──> BookSearchResultDto[] (totalPages=0)
 [추가 버튼] isbn13  ──> POST /api/mybooks
                           ├─ Books에 ISBN13 있음 → 그대로 사용
-                          └─ 없음 → 알라딘 ItemLookUp (페이지 수 포함) → Books 저장
-                                    └─ 알라딘에 없음 → 카카오 ISBN 조회 (totalPages=0) → Books 저장
-                                       (카카오도 없으면 400. 알라딘 장애는 대체하지 않고 502/504)
+                          └─ 없음 → 카카오 ISBN 조회 + 국립중앙도서관 서지정보 (동시)
+                                    ├─ 둘 다 없음 → 400 "해당 책 정보를 찾을 수 없습니다."
+                                    ├─ 카카오 장애 → 502/504
+                                    └─ 그 외 → Books 저장 (서지정보 실패·키 없음이면 totalPages=0, 장르 없음)
                         → UserBooks 저장 → MyBookDto
 ```
 
 ### 6.5 타임아웃 · 재시도
 
-외부 API 호출(카카오, 알라딘 모두)은 공통 모듈 `src/Common/Http/ExternalHttp.ts`(`fetchJsonWithRetry`)를 거친다.
+외부 API 호출(카카오, 국립중앙도서관 모두)은 공통 모듈 `src/Common/Http/ExternalHttp.ts`(`fetchJsonWithRetry`)를 거친다.
 
 | 항목 | 값 |
 | --- | --- |
@@ -346,9 +349,9 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 | 429, 500, 502, 503, 504 | O | 502 |
 | 그 외 4xx (카카오 키 오류 401 등) | X | 502 |
 | 응답이 JSON이 아님 | X | 502 |
-| 알라딘 `errorCode` 응답 (HTTP 200) | X | 기존대로 결과 없음 처리 (서버 로그에 경고) |
+| 국립중앙도서관 `RESULT: "ERROR"` 응답 (HTTP 200) | X | 단건 조회에서는 페이지 수·장르 없이 진행 (서버 로그에 경고), 보정 스크립트에서는 해당 책 건너뜀 |
 
-재시도 시 서버 콘솔에 `[카카오 도서 검색] HTTP 503 → 312ms 후 재시도 (2/3)` 형식으로 기록된다 (알라딘은 `[알라딘 도서 검색]`).
+재시도 시 서버 콘솔에 `[카카오 도서 검색] HTTP 503 → 312ms 후 재시도 (2/3)` 형식으로 기록된다 (국립중앙도서관은 `[국립중앙도서관 서지정보]`).
 
 ## 7. 취향 · 추천 API
 
@@ -380,9 +383,17 @@ interface RecommendationDto {
 
 ### 7.1 장르
 
-- 장르는 알라딘 카테고리의 두 번째 단계다. 예: `국내도서>소설/시/희곡>한국소설` → `소설/시/희곡`.
-- 책장 추가 시 `Books.Category`(원문), `Books.Genre`에 저장한다. 카카오로만 등록된 책은 장르가 없다.
-- 이번 변경 전에 등록된 책은 장르가 비어 있으므로 배포 후 한 번 보정 스크립트를 실행한다. 장르가 비었거나 페이지 수가 0인 책을 알라딘 단건 조회로 채우며, 이미 있는 값은 덮어쓰지 않아 여러 번 실행해도 된다.
+- 장르는 국립중앙도서관 서지정보의 **한국십진분류(KDC)** 로 정한다 (`src/books/Genre.ts`).
+
+| KDC | 장르 |
+| --- | --- |
+| 8x1 / 8x2 / 8x3 / 8x4 (810 이상) | 시 / 희곡 / 소설 / 에세이 |
+| 그 밖의 8xx | 문학 |
+| 320~329 | 경제·경영 |
+| 0xx / 1xx / 2xx / 3xx / 4xx / 5xx / 6xx / 7xx / 9xx | 총류 / 철학·심리 / 종교 / 사회과학 / 자연과학 / 기술·공학 / 예술 / 언어 / 역사·지리 |
+
+- 책장 추가 시 `Books.Category`(`"KDC 813.7"`), `Books.Genre`에 저장한다. 서지정보에 KDC가 없거나 조회에 실패한 책은 장르가 없다.
+- 장르가 비었거나 페이지 수가 0인 책은 보정 스크립트로 채운다. 국립중앙도서관 키가 필요하고, 이미 있는 값은 덮어쓰지 않아 여러 번 실행해도 된다.
   - 운영 컨테이너: `node dist/scripts/backfillBookDetails.js`
   - 로컬: `npm run build && npm run backfill:books`
 - 선택지(`/genres`)는 우리 DB에 등록된 책의 장르만 나온다. 책이 적은 초기에는 선택지도 적다.
@@ -419,7 +430,7 @@ interface RecommendationDto {
 
 | # | 내용 | 관련 WBS |
 | --- | --- | --- |
-| 1 | ~~WBS는 카카오 기준인데 구현은 알라딘~~ → 검색은 카카오, 페이지 수는 알라딘 단건 조회로 전환 (6장). 카카오로만 등록된 책은 `totalPages=0`이라 진행률 상한 검증이 빠짐 | 1.2.2.1, 1.2.2.2 |
+| 1 | ~~WBS는 카카오 기준인데 구현은 알라딘~~ → 검색은 카카오, 페이지 수·장르는 국립중앙도서관으로 전환 (6장, 알라딘 종료). 서지정보에 쪽수가 없는 책은 `totalPages=0`이라 진행률 상한 검증이 빠짐 | 1.2.2.1, 1.2.2.2 |
 | 2 | ~~외부 API 호출에 타임아웃·재시도가 없음, 실패 시 400~~ → 타임아웃·재시도 및 502/504 분리 반영 (6.5) | 1.2.2.2 |
 | 3 | "찾을 수 없음"(`위시리스트에 없는 책입니다`)과 "중복"(`이미 등록된 책`)이 모두 `400` → `404`/`409` 분리 제안. 프론트는 `message`만 쓰므로 영향 적음 | 1.2.1.3 |
 | 4 | 프론트 `api.js`에 이메일 인증(`send-code`, `verify`)과 Google 로그인 호출이 없음. 현재 화면으로는 회원가입 불가 | 1.2.1.1, 1.1.2.5 |

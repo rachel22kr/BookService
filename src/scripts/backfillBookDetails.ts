@@ -1,16 +1,15 @@
 import { configuration } from "../Common/Configuration";
 import { createDbContext } from "../Data/AppDbContext";
-import { genreOf } from "../books/Genre";
 import { BookService } from "../books/Services/BookService";
 
-// 장르가 비었거나 페이지 수가 0인 책을 알라딘 단건 조회로 채움 (이미 있는 값은 덮어쓰지 않음)
-// - 장르: 이번 변경 전에 등록된 책
-// - 페이지 수: 알라딘에 없어 카카오로 등록된 책 (나중에 알라딘에 생겼을 수 있음)
+// 장르가 비었거나 페이지 수가 0인 책을 국립중앙도서관 서지정보로 채움 (이미 있는 값은 덮어쓰지 않음)
+// - 국립중앙도서관 키 설정 전이나 조회 실패 때 등록된 책
 // 실행: npm run build 후 npm run backfill:books  (운영 컨테이너: node dist/scripts/backfillBookDetails.js)
 // 여러 번 실행해도 안전함
 async function main() {
   const connectionString = configuration.getConnectionString("DefaultConnection");
   if (!connectionString) throw new Error("ConnectionStrings__DefaultConnection 환경변수가 설정되지 않았습니다.");
+  if (!configuration.get("Nl:CertKey")) throw new Error("Nl__CertKey(국립중앙도서관 인증키) 환경변수가 설정되지 않았습니다.");
   const db = createDbContext(connectionString);
   const bookService = new BookService(db, configuration);
 
@@ -23,12 +22,11 @@ async function main() {
     let updated = 0;
     for (const book of books.rows) {
       try {
-        const found = await bookService.lookupAladin(book.isbn13);
+        const found = await bookService.lookupSeoji(book.isbn13);
         if (!found) {
-          console.log(`- #${book.id} ${book.isbn13}: 알라딘에 없음`);
+          console.log(`- #${book.id} ${book.isbn13}: 서지정보에 없음`);
           continue;
         }
-        const genre = genreOf(found.category);
         const result = await db.query(
           `UPDATE "Books" SET
              "Category"   = COALESCE("Category", $1),
@@ -36,13 +34,13 @@ async function main() {
              "TotalPages" = CASE WHEN "TotalPages" = 0 THEN $3 ELSE "TotalPages" END
            WHERE "Id" = $4
              AND (("Genre" IS NULL AND $2::text IS NOT NULL) OR ("TotalPages" = 0 AND $3 > 0))`,
-          [found.category || null, genre, found.totalPages, book.id]
+          [found.category || null, found.genre || null, found.totalPages, book.id]
         );
         if ((result.rowCount ?? 0) > 0) {
           updated++;
-          console.log(`✓ #${book.id} ${book.isbn13}: 장르=${genre ?? "-"}, 페이지=${found.totalPages}`);
+          console.log(`✓ #${book.id} ${book.isbn13}: 장르=${found.genre || "-"}, 페이지=${found.totalPages}`);
         } else {
-          console.log(`- #${book.id} ${book.isbn13}: 알라딘에도 장르·페이지 정보 없음`);
+          console.log(`- #${book.id} ${book.isbn13}: 서지정보에도 장르·페이지 정보 없음`);
         }
       } catch (ex) {
         console.warn(`! #${book.id} ${book.isbn13}: ${ex instanceof Error ? ex.message : String(ex)}`);
