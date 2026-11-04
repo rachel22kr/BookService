@@ -2,6 +2,7 @@ import { RequestHandler, Router } from "express";
 import { action, bindBody, bindQuery } from "../../Common/Http/ModelBinding";
 import { getUserId } from "../../Common/Http/Authentication";
 import { errorMessage } from "../../Common/Http/Errors";
+import { isReactionType } from "../Dtos/ReactionDto";
 import { CreateReviewDto, CreateReviewDtoDefaults, CreateReviewDtoSchema } from "../Dtos/CreateReviewDto";
 import { ReviewQueryDto, ReviewQueryDtoDefaults, ReviewQueryDtoSchema } from "../Dtos/ReviewQueryDto";
 import { IReviewService } from "../Services/IReviewService";
@@ -27,7 +28,7 @@ export function ReviewController(reviewService: IReviewService, authorize: Reque
     const query = bindQuery<ReviewQueryDto>(req, ReviewQueryDtoSchema, ReviewQueryDtoDefaults);
     const { take } = bindQuery<{ take: number }>(req, { take: "int" }, { take: 5 });
     try {
-      const result = await reviewService.getNearbyReviews(query, take);
+      const result = await reviewService.getNearbyReviews(getUserId(req), query, take);
       return res.status(200).json(result);
     } catch (ex) {
       return res.status(400).json({ message: errorMessage(ex) });
@@ -37,7 +38,7 @@ export function ReviewController(reviewService: IReviewService, authorize: Reque
   router.get("/closest", authorize, action(async (req, res) => {
     const query = bindQuery<ReviewQueryDto>(req, ReviewQueryDtoSchema, ReviewQueryDtoDefaults);
     try {
-      const result = await reviewService.getClosestReview(query);
+      const result = await reviewService.getClosestReview(getUserId(req), query);
       if (result === null)
         return res.status(404).json({ message: "현재 페이지까지 작성된 한줄평이 없습니다." });
       return res.status(200).json(result);
@@ -49,7 +50,7 @@ export function ReviewController(reviewService: IReviewService, authorize: Reque
   router.get("/timeline", authorize, action(async (req, res) => {
     const query = bindQuery<ReviewQueryDto>(req, ReviewQueryDtoSchema, ReviewQueryDtoDefaults);
     try {
-      const result = await reviewService.getTimeline(query);
+      const result = await reviewService.getTimeline(getUserId(req), query);
       return res.status(200).json(result);
     } catch (ex) {
       return res.status(400).json({ message: errorMessage(ex) });
@@ -66,6 +67,29 @@ export function ReviewController(reviewService: IReviewService, authorize: Reque
       return res.status(400).json({ message: errorMessage(ex) });
     }
   }));
+
+  // 반응 추가(PUT)/취소(DELETE): type은 like(좋아요) 또는 empathy(공감)
+  // 같은 요청을 반복해도 결과가 같으므로, 프론트는 토글 상태에 맞춰 PUT/DELETE만 보내면 됨
+  for (const method of ["put", "delete"] as const) {
+    router[method]("/:reviewId(\\d+)/reactions/:type", authorize, action(async (req, res) => {
+      const { type } = req.params;
+      if (!isReactionType(type))
+        return res.status(400).json({ message: "반응 종류는 like 또는 empathy만 가능합니다." });
+
+      try {
+        const userId = getUserId(req);
+        const reviewId = Number(req.params.reviewId);
+        const result = method === "put"
+          ? await reviewService.addReaction(userId, reviewId, type)
+          : await reviewService.removeReaction(userId, reviewId, type);
+        if (result === null)
+          return res.status(404).json({ message: "한줄평을 찾을 수 없습니다." });
+        return res.status(200).json(result);
+      } catch (ex) {
+        return res.status(400).json({ message: errorMessage(ex) });
+      }
+    }));
+  }
 
   return router;
 }

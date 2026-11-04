@@ -6,7 +6,7 @@
 - 기준: `main` 백엔드(Node.js + Express, 5da44e7), `frontend` 브랜치 `frontend/src/api.js`(19be7e4)
 - 백엔드 프레임워크: **Express 유지** (2026-10-30 결정, WBS의 NestJS 전환 계획 대체)
 
-현재 코드에 구현된 규격을 정리한 문서이다. 변경이 필요한 부분은 [7. 규격 이슈 및 후속 작업](#7-규격-이슈-및-후속-작업)에 따로 모았다.
+현재 코드에 구현된 규격을 정리한 문서이다. 변경이 필요한 부분은 [8. 규격 이슈 및 후속 작업](#8-규격-이슈-및-후속-작업)에 따로 모았다.
 
 ## 1. 공통 규칙
 
@@ -65,7 +65,9 @@
 | 404 | 조회 대상 없음 (`/library/lookup`, `/review/closest`만 사용) |
 | 415 | `Content-Type`이 JSON이 아님 |
 | 429 | 인증코드 재발송 대기 시간 미경과 |
+| 502 | 외부 도서 API 오류 (재시도 후에도 실패, 응답 해석 불가) |
 | 503 | Google 로그인 미설정 |
+| 504 | 외부 도서 API 응답 지연 (재시도 후에도 시간 초과) |
 
 ## 2. 데이터 타입
 
@@ -74,12 +76,13 @@
 interface UserDto { id: number; name: string; email: string; createdAt: string; }
 interface AuthResponse { user: UserDto; accessToken: string; }
 
-// 외부(알라딘) 검색 결과 — DB 등록 전
+// 외부(카카오 검색 / 알라딘 단건 조회) 결과 — DB 등록 전
 interface BookSearchResultDto {
   title: string; author: string; publisher: string;
   totalPages: number;   // 검색(/search)에서는 항상 0, 단건 조회(/lookup)에서만 실제 값
-  isbn13: string;       // 책장 추가 시 키
+  isbn13: string;       // 책장 추가 시 키. ISBN이 없는 책은 "" (추가 불가)
   cover: string;        // 표지 이미지 URL
+  category: string;     // 알라딘 카테고리 원문. 카카오 검색 결과는 항상 ""
 }
 
 // DB에 등록된 책
@@ -95,8 +98,17 @@ interface MyBookDto {
 }
 
 // 한줄평
-interface ReviewDto { id: number; bookId: number; writerId: number; page: number; content: string; createdAt: string; }
-interface MyReviewDto { id: number; bookId: number; bookTitle: string; cover: string | null; page: number; content: string; createdAt: string; }
+type ReactionType = "like" | "empathy";   // 좋아요 / 공감
+interface ReviewDto {
+  id: number; bookId: number; writerId: number; page: number; content: string; createdAt: string;
+  likeCount: number; empathyCount: number;
+  myReactions: ReactionType[];   // 조회한 사용자가 누른 반응 (작성 직후에는 [])
+}
+interface MyReviewDto {
+  id: number; bookId: number; bookTitle: string; cover: string | null; page: number; content: string; createdAt: string;
+  likeCount: number; empathyCount: number;
+}
+interface ReactionSummaryDto { reviewId: number; likeCount: number; empathyCount: number; myReactions: ReactionType[]; }
 ```
 
 ## 3. 인증 API
@@ -147,19 +159,59 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 - 실패 시 `redirect_uri?error=...&state=...` 로 돌아온다. `error`: Google이 준 오류 코드, `unverified_email`, `server_error`.
 - 서버에 Google 설정이 없으면 `start`가 `503`.
 
+#### 웹 연동 흐름
+
+```
+[로그인 화면] Google 버튼 클릭
+  1. state = 임의 문자열 (crypto.randomUUID 등) → sessionStorage에 저장
+  2. location.href = /api/auth/oauth/google/start?redirect_uri=<origin>/&state=<state>   ※ fetch 아님, 페이지 이동
+        ↓ (Google 로그인)
+[앱 첫 화면] <origin>/?code=...&state=...  또는  <origin>/?error=...&state=...
+  3. 주소의 state === sessionStorage의 state 확인 (다르면 무시하고 오류 안내)
+  4. code가 있으면 POST /api/auth/oauth/exchange { code } → AuthResponse → 세션 저장
+  5. history.replaceState로 주소창의 code/state/error 제거, sessionStorage의 state 삭제
+```
+
+`error` 값
+
+| 값 | 의미 | 안내 예시 |
+| --- | --- | --- |
+| `access_denied` | 사용자가 Google 로그인 화면에서 취소 (Google이 주는 값) | Google 로그인이 취소되었습니다. |
+| `unverified_email` | 이메일 인증이 안 된 Google 계정 | 이메일 인증이 완료된 Google 계정만 사용할 수 있습니다. |
+| `server_error` | 서버에서 Google 계정 처리 실패 | 로그인 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요. |
+| 그 외 | Google이 준 기타 오류 코드 | 로그인에 실패했습니다. |
+
+- `exchange`가 `401`이면 코드가 만료(1분)되었거나 이미 사용된 것 → 다시 로그인 안내.
+- 시작한 브라우저와 콜백 받은 브라우저가 다르거나 10분이 지나면, 서버가 `redirect_uri`로 돌려보내지 않고 **콜백 주소에서 텍스트 오류(400)를 직접 보여준다**.
+
+#### 로컬 개발 설정
+
+프론트 개발 서버(Vite `:5173`)는 `/api`를 백엔드(`:8080`)로 프록시한다. 로그인 시작(`start`)과 콜백(`callback`)이 **같은 주소**에서 일어나야 서버가 확인용 쿠키(`sync_oauth_state`)를 받을 수 있으므로, 로컬에서는 콜백도 5173을 거치게 설정한다.
+
+| 실행 방식 | `Google__RedirectUri` (백엔드 `.env`) | 프론트 접속 주소 |
+| --- | --- | --- |
+| Vite 개발 서버 | `http://localhost:5173/api/auth/oauth/google/callback` | `http://localhost:5173` |
+| 빌드 후 백엔드에서 서빙 (`npm start`) | `http://localhost:8080/api/auth/oauth/google/callback` | `http://localhost:8080` |
+| 배포 | `https://<도메인>/api/auth/oauth/google/callback` | `https://<도메인>` |
+
+- 사용하는 `Google__RedirectUri` 값은 모두 Google Cloud Console의 "승인된 리디렉션 URI"에 등록해야 한다.
+- `localhost`와 `127.0.0.1`은 브라우저에서 서로 다른 주소로 취급된다. 접속 주소와 `Google__RedirectUri`의 호스트를 똑같이 맞춘다.
+  - Vite는 `127.0.0.1:5173`에 뜨지만 `http://localhost:5173`으로 접속해도 된다. Google 콘솔 등록이 쉬운 `localhost`로 통일한다.
+- OAuth 동의 화면이 테스트 모드면 콘솔에 등록한 테스트 사용자만 로그인할 수 있다.
+
 ## 4. 도서 API
 
 ### 4.1 도서 검색 (외부 API 경유)
 
 | Method | Path | 인증 | 요청 | 응답 |
 | --- | --- | --- | --- | --- |
-| GET | `/api/library/search?keyword=` | - | 제목 키워드 | `200 BookSearchResultDto[]` (최대 20건) |
-| GET | `/api/library/lookup?isbn=` | - | ISBN13 | `200 BookSearchResultDto` / `404` |
+| GET | `/api/library/search?keyword=` | - | 제목 키워드 | `200 BookSearchResultDto[]` (최대 20건, 카카오) |
+| GET | `/api/library/lookup?isbn=` | - | ISBN13 | `200 BookSearchResultDto` / `404` (알라딘) |
 | GET | `/api/library?searchKeyword=&sortBy=` | - | 선택 | `200 BookDto[]` (우리 DB 기준) |
 
 - `keyword`, `isbn`이 비어 있으면 `400 { message }`.
 - 검색 결과가 없으면 빈 배열 `[]`.
-- 외부 API 호출이 실패하면 현재는 `400 { message }`로 내려간다 (7번 이슈 참고).
+- 외부 API 호출 실패 시 `502 { message }`, 응답 지연 시 `504 { message }`. 책장 추가(`POST /api/mybooks`)도 단건 조회를 거치므로 같은 코드가 올 수 있다. 재시도 규칙은 6.5 참고.
 
 ### 4.2 내 책장
 
@@ -174,13 +226,13 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 
 규칙
 - 책장은 사용자당 **최대 3권**.
-- 책장 추가 시 DB에 없는 책이면 알라딘 단건 조회로 페이지 수까지 받아 `Books`에 저장한다 (ISBN13 기준 중복 제거).
+- 책장 추가 시 DB에 없는 책이면 알라딘 단건 조회로 페이지 수까지 받아 `Books`에 저장한다 (ISBN13 기준 중복 제거). 알라딘에 **없는 책만** 카카오 ISBN 조회로 저장하며, 이때 `totalPages`는 0. 알라딘 장애(502/504)나 키 미설정(400)은 그대로 오류로 돌려준다 (카카오로 저장하면 페이지 수 0인 책이 DB에 계속 남기 때문).
 - `currentPage`는 0 이상, `totalPages`가 0보다 크면 그 이하.
 
 주요 오류 (모두 `400 { message }`)
 - 책장에는 최대 3권까지 담을 수 있습니다.
 - 이미 위시리스트에 등록된 책입니다.
-- 알라딘에서 해당 책을 찾을 수 없습니다.
+- 해당 책 정보를 찾을 수 없습니다. (알라딘·카카오 모두 없음)
 - 위시리스트에 없는 책입니다.
 - 페이지는 0 이상이어야 합니다. / 페이지는 총 페이지 수(N)를 넘을 수 없습니다.
 
@@ -195,6 +247,8 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 | GET | `/api/review/closest?bookId=&currentPage=` | - | `200 ReviewDto` / `404` |
 | GET | `/api/review/timeline?bookId=&currentPage=` | - | `200 ReviewDto[]` (개수 제한 없음) |
 | GET | `/api/review/mine` | - | `200 MyReviewDto[]` (작성 최신순) |
+| PUT | `/api/review/{reviewId}/reactions/{type}` | - | `200 ReactionSummaryDto` / `404` |
+| DELETE | `/api/review/{reviewId}/reactions/{type}` | - | `200 ReactionSummaryDto` / `404` |
 
 규칙 (스포일러 방지)
 - 조회: 같은 책에서 `page <= currentPage`인 한줄평만, **페이지 내림차순 → 작성 최신순**.
@@ -206,21 +260,52 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 - 위시리스트에 등록된 책에만 한줄평을 작성할 수 있습니다.
 - 현재 페이지(N)보다 뒤의 페이지에는 작성할 수 없습니다. 먼저 진행도를 갱신해주세요.
 
-## 6. 외부 도서 검색 API (알라딘 TTB)
+### 5.1 반응 (좋아요 / 공감)
+
+- `type`은 `like`(좋아요) 또는 `empathy`(공감). 그 외는 `400`.
+- `PUT`은 반응 추가, `DELETE`는 취소. 이미 누른 반응을 다시 `PUT`하거나 누르지 않은 반응을 `DELETE`해도 오류 없이 현재 상태를 돌려준다. 프론트는 버튼 상태에 맞춰 둘 중 하나만 보내면 된다.
+- 한 사용자가 한 한줄평에 좋아요와 공감을 둘 다 누를 수 있다 (종류별 1회).
+- 응답의 `likeCount`, `empathyCount`는 반영 직후의 최신 값이므로 화면 카운트를 이 값으로 바꾸면 된다. 목록 API(`near`, `closest`, `timeline`, `mine`)에도 같은 카운트가 들어 있다.
+- 저장: `ReviewReactions`(누가 어떤 반응을 했는지, `ReviewId+UserId+Type` 유일)에 기록하고, 같은 SQL 문 안에서 `Reviews.LikeCount`/`EmpathyCount`를 증감한다. 동시에 눌러도 카운트와 기록이 어긋나지 않는다.
+
+주요 오류
+- `400` 반응 종류는 like 또는 empathy만 가능합니다.
+- `400` 내가 쓴 한줄평에는 반응할 수 없습니다. (`PUT`만)
+- `404` 한줄평을 찾을 수 없습니다.
+
+## 6. 외부 도서 검색 API (카카오 + 알라딘 TTB)
+
+검색은 **카카오**, 페이지 수는 **알라딘** 단건 조회로 채운다. 카카오 책 검색 API는 페이지 수를 주지 않기 때문이다.
 
 ### 6.1 설정
 
-- 환경변수 `Aladin__TtbKey`. 없으면 검색·조회 시 `400 { message: "알라딘 TTBKey가 설정되지 않았습니다…" }`.
-- 응답 형식은 `output=js`(JSON), `Version=20131101`.
+- 카카오: 환경변수 `Kakao__RestApiKey` (Kakao Developers 앱의 REST API 키). 요청 헤더 `Authorization: KakaoAK {키}`. 없으면 검색 시 `400 { message: "카카오 REST API 키가 설정되지 않았습니다…" }`.
+- 알라딘: 환경변수 `Aladin__TtbKey`. 없으면 `/lookup`과 새 책의 책장 추가 시 `400 { message: "알라딘 TTBKey가 설정되지 않았습니다…" }`. 응답 형식은 `output=js`(JSON), `Version=20131101`.
 
 ### 6.2 호출 규격
 
-| 용도 | 알라딘 API | 주요 파라미터 | 우리 API |
+| 용도 | 외부 API | 주요 파라미터 | 우리 API |
 | --- | --- | --- | --- |
-| 제목 검색 | `ItemSearch.aspx` | `Query`, `QueryType=Title`, `SearchTarget=Book`, `MaxResults=20` | `/api/library/search` |
-| ISBN 단건 조회 | `ItemLookUp.aspx` | `itemIdType=ISBN13`, `ItemId`, `OptResult=itemPage` | `/api/library/lookup`, 책장 추가 |
+| 제목 검색 | 카카오 `GET dapi.kakao.com/v3/search/book` | `query`, `target=title`, `size=20` | `/api/library/search` |
+| ISBN 단건 조회 (페이지 수) | 알라딘 `ItemLookUp.aspx` | `itemIdType=ISBN13`, `ItemId`, `OptResult=itemPage` | `/api/library/lookup`, 책장 추가 |
+| ISBN 단건 조회 (대체) | 카카오 `GET dapi.kakao.com/v3/search/book` | `query={ISBN13}`, `target=isbn`, `size=1` | 책장 추가 (알라딘에 없는 책만) |
+
+알라딘 `ItemSearch.aspx`(제목 검색)는 더 이상 쓰지 않는다. `BookService.searchAladin`은 남아 있지만 호출하는 곳이 없다.
 
 ### 6.3 필드 매핑
+
+카카오 검색 (`/search`)
+
+| 카카오 응답 | 우리 필드 | 비고 |
+| --- | --- | --- |
+| `documents[].title` | `title` | 없으면 `""` |
+| `documents[].authors` | `author` | 배열을 `", "`로 연결 |
+| `documents[].publisher` | `publisher` | 없으면 `""` |
+| `documents[].isbn` | `isbn13` | `"ISBN10 ISBN13"` 공백 구분. ISBN13 우선, ISBN10만 있으면 ISBN13으로 변환, 둘 다 없으면 `""` |
+| `documents[].thumbnail` | `cover` | 없으면 `""` |
+| - | `totalPages` | 항상 0 |
+
+알라딘 단건 조회 (`/lookup`, 책장 추가)
 
 | 알라딘 응답 | 우리 필드 | 비고 |
 | --- | --- | --- |
@@ -234,19 +319,111 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 ### 6.4 처리 흐름
 
 ```
-[검색 화면] keyword ──> GET /api/library/search ──> 알라딘 ItemSearch ──> BookSearchResultDto[] (totalPages=0)
+[검색 화면] keyword ──> GET /api/library/search ──> 카카오 책 검색 ──> BookSearchResultDto[] (totalPages=0)
 [추가 버튼] isbn13  ──> POST /api/mybooks
                           ├─ Books에 ISBN13 있음 → 그대로 사용
                           └─ 없음 → 알라딘 ItemLookUp (페이지 수 포함) → Books 저장
+                                    └─ 알라딘에 없음 → 카카오 ISBN 조회 (totalPages=0) → Books 저장
+                                       (카카오도 없으면 400. 알라딘 장애는 대체하지 않고 502/504)
                         → UserBooks 저장 → MyBookDto
 ```
 
-## 7. 규격 이슈 및 후속 작업
+### 6.5 타임아웃 · 재시도
+
+외부 API 호출(카카오, 알라딘 모두)은 공통 모듈 `src/Common/Http/ExternalHttp.ts`(`fetchJsonWithRetry`)를 거친다.
+
+| 항목 | 값 |
+| --- | --- |
+| 요청 1회 제한 시간 | 3초 |
+| 최대 시도 횟수 | 3회 (첫 시도 포함) |
+| 재시도 대기 | 300ms 기준 지수 증가 + 무작위 (최대 2초). `Retry-After` 헤더가 있으면 그 값 (최대 2초) |
+| 최악의 응답 시간 | 약 10초 (3초 × 3회 + 대기) |
+
+| 외부 API 결과 | 재시도 | 최종 응답 |
+| --- | --- | --- |
+| 네트워크 오류, 연결 거부 | O | 502 |
+| 시간 초과 | O | 504 |
+| 429, 500, 502, 503, 504 | O | 502 |
+| 그 외 4xx (카카오 키 오류 401 등) | X | 502 |
+| 응답이 JSON이 아님 | X | 502 |
+| 알라딘 `errorCode` 응답 (HTTP 200) | X | 기존대로 결과 없음 처리 (서버 로그에 경고) |
+
+재시도 시 서버 콘솔에 `[카카오 도서 검색] HTTP 503 → 312ms 후 재시도 (2/3)` 형식으로 기록된다 (알라딘은 `[알라딘 도서 검색]`).
+
+## 7. 취향 · 추천 API
+
+모두 인증 필요.
+
+| Method | Path | 요청 | 응답 |
+| --- | --- | --- | --- |
+| GET | `/api/taste/genres` | - | `200 GenreOptionDto[]` (책 많은 순) |
+| GET | `/api/taste/me` | - | `200 TasteProfileDto` |
+| PUT | `/api/taste/me/genres` | `{ genres: string[] }` | `200 TasteProfileDto` |
+| GET | `/api/taste/recommendations?take=10` | - | `200 RecommendationDto[]` |
+
+```ts
+interface GenreOptionDto { genre: string; bookCount: number; }
+interface TasteProfileDto {
+  preferredGenres: string[];                       // 마이페이지에서 고른 선호 장르 (고른 순서)
+  topGenres: { genre: string; share: number }[];   // 취향 상위 5개 장르, share = 전체 대비 비율 (0~1)
+  group: { genre: string; memberCount: number } | null;  // 취향 그룹. 취향 정보가 없으면 null
+  similarReaderCount: number;                      // 취향이 비슷한 독자 수 (최대 20)
+}
+interface RecommendationDto {
+  bookId: number; title: string; author: string; publisher: string | null; cover: string | null;
+  isbn13: string;        // 책장 추가: POST /api/mybooks { isbn13 }
+  totalPages: number; genre: string | null;
+  score: number;         // 0~1, 높은 순으로 정렬됨
+  reasons: string[];     // 예: "관심 장르 '소설/시/희곡'", "취향이 비슷한 독자 2명이 읽은 책", "3명이 읽고 있는 책"
+}
+```
+
+### 7.1 장르
+
+- 장르는 알라딘 카테고리의 두 번째 단계다. 예: `국내도서>소설/시/희곡>한국소설` → `소설/시/희곡`.
+- 책장 추가 시 `Books.Category`(원문), `Books.Genre`에 저장한다. 카카오로만 등록된 책은 장르가 없다.
+- 이번 변경 전에 등록된 책은 장르가 비어 있으므로 배포 후 한 번 보정 스크립트를 실행한다. 장르가 비었거나 페이지 수가 0인 책을 알라딘 단건 조회로 채우며, 이미 있는 값은 덮어쓰지 않아 여러 번 실행해도 된다.
+  - 운영 컨테이너: `node dist/scripts/backfillBookDetails.js`
+  - 로컬: `npm run build && npm run backfill:books`
+- 선택지(`/genres`)는 우리 DB에 등록된 책의 장르만 나온다. 책이 적은 초기에는 선택지도 적다.
+
+### 7.2 선호 장르 저장
+
+- 보낸 목록으로 **전체 교체**한다. 빈 배열이면 모두 해제.
+- 앞뒤 공백 제거, 중복 제거 후 최대 **5개**, 각 **30자** 이하. 위반 시 `400 { message }`.
+- 선택지에 없는 장르도 저장은 되지만, 그 장르의 책이 등록되기 전까지는 추천에 영향이 없다.
+
+### 7.3 계산 방식
+
+취향 벡터 (사용자별 장르 가중치 합)
+
+| 신호 | 가중치 |
+| --- | --- |
+| 선호 장르 | 3 |
+| 책장에 담은 책 | 1 + 읽은 비율(0~1) |
+| 한줄평 1개 | 0.5 |
+| 다른 사람 한줄평에 남긴 반응 1개 | 0.25 |
+
+- **취향 그룹**: 가중치가 가장 큰 장르. 대표 장르가 같은 사용자끼리 한 그룹 (`memberCount`는 나 포함).
+- **비슷한 독자**: 취향 벡터의 코사인 유사도가 0보다 큰 상위 20명.
+- **추천 점수** = 장르 일치 × 0.5 + 비슷한 독자가 읽은 책 × 0.35 + 인기 × 0.15 (각 0~1)
+  - 장르 일치: 그 책 장르의 내 가중치 ÷ 내 최대 가중치
+  - 비슷한 독자: 그 책을 읽은 비슷한 독자의 유사도 합 ÷ 비슷한 독자 전체의 유사도 합
+  - 인기: log(1 + 읽은 사람 수) ÷ log(1 + 가장 많이 읽힌 책의 읽은 사람 수)
+  - "읽은 책" = 책장에 있거나 한줄평을 쓴 책. 내가 이미 읽은 책과 ISBN13이 없는 책은 제외
+- 취향 정보가 전혀 없는 신규 사용자는 인기 점수만으로 추천한다.
+- 후보는 우리 DB에 등록된 책(누군가 책장에 담은 책)뿐이다. 외부 API의 신간·베스트셀러는 포함하지 않는다.
+- 요청마다 전체 사용자 신호를 읽어 메모리에서 계산한다. 사용자가 수천 명 규모를 넘으면 캐시나 사전 계산이 필요하다 (1.3.1.3 성능 검증 때 확인).
+
+## 8. 규격 이슈 및 후속 작업
 
 | # | 내용 | 관련 WBS |
 | --- | --- | --- |
-| 1 | WBS는 **카카오** 도서 검색 API 기준인데 현재 구현은 **알라딘**. 카카오 검색 API는 페이지 수를 주지 않는 것으로 알고 있어, 전환하더라도 페이지 수 조회 수단은 따로 필요함. 전환 여부 팀 결정 필요 | 1.2.2.1, 1.2.2.2 |
-| 2 | 외부 API 호출에 타임아웃·재시도가 없음. 실패해도 `400`으로 내려가 클라이언트 오류와 구분되지 않음 → `502/504` 분리 제안 | 1.2.2.2 |
+| 1 | ~~WBS는 카카오 기준인데 구현은 알라딘~~ → 검색은 카카오, 페이지 수는 알라딘 단건 조회로 전환 (6장). 카카오로만 등록된 책은 `totalPages=0`이라 진행률 상한 검증이 빠짐 | 1.2.2.1, 1.2.2.2 |
+| 2 | ~~외부 API 호출에 타임아웃·재시도가 없음, 실패 시 400~~ → 타임아웃·재시도 및 502/504 분리 반영 (6.5) | 1.2.2.2 |
 | 3 | "찾을 수 없음"(`위시리스트에 없는 책입니다`)과 "중복"(`이미 등록된 책`)이 모두 `400` → `404`/`409` 분리 제안. 프론트는 `message`만 쓰므로 영향 적음 | 1.2.1.3 |
 | 4 | 이메일 인증(`send-code`, `verify`)과 Google 리디렉트·코드 교환을 프론트에 연결함. 실제 메일 발송·Google 계정 로그인·DB 저장은 환경 설정 후 검증 필요. [2026-11-03 연동 점검](integration-check-2026-11-03.md) 참고 | 1.2.1.1, 1.1.2.5 |
 | 5 | 독서 상태(읽는 중/완독 등) 필드와 API가 없음 | 1.2.1.3, 1.2.1.4 |
+| 6 | 반응 카운트는 응답으로 바로 갱신되지만, 다른 사용자가 누른 반응은 목록을 다시 불러와야 보인다. 화면에 푸시가 필요하면 SSE 추가 검토 | 1.2.4.1, 1.2.4.2 |
+| 7 | 한줄평 조회 API는 요청한 `currentPage`를 그대로 믿음 (내 책장·진행도와 대조하지 않음). 반응 API도 같은 기준으로, 볼 수 있는 한줄평인지 따로 검사하지 않음 | 1.2.4.1 |
+| 8 | 사용자·한줄평 삭제 기능이 생기면 반응 기록은 함께 지워지지만(CASCADE) 카운트는 줄지 않으므로, 그때 카운트 재계산을 같이 넣어야 함 | 1.2.4.1 |

@@ -1,7 +1,7 @@
 import { RequestHandler, Router } from "express";
 import { action, bindBody } from "../../Common/Http/ModelBinding";
 import { getUserId } from "../../Common/Http/Authentication";
-import { errorMessage } from "../../Common/Http/Errors";
+import { ExternalServiceError, errorMessage } from "../../Common/Http/Errors";
 import { AddMyBookDto, AddMyBookDtoDefaults, AddMyBookDtoSchema } from "../Dtos/AddMyBookDto";
 import { UpdatePageDto, UpdatePageDtoDefaults, UpdatePageDtoSchema } from "../Dtos/UpdatePageDto";
 import { IMyBookService } from "../Services/IMyBookService";
@@ -27,6 +27,9 @@ export function MyBookController(myBookService: IMyBookService, authorize: Reque
       const result = await myBookService.addBook(userId, dto);
       return res.status(200).json(result);
     } catch (ex) {
+      // 책장 추가 시 알라딘 단건 조회 실패
+      if (ex instanceof ExternalServiceError)
+        return res.status(ex.status).json({ message: ex.message });
       return res.status(400).json({ message: errorMessage(ex) });
     }
   }));

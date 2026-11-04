@@ -6,4 +6,5 @@ export interface BookSearchResultDto {
   totalPages: number;   // 페이지 수 (한줄평 페이지 매칭용)
   isbn13: string;       // ISBN-13 (중복 체크 키로 사용 가능)
   cover: string;        // 표지 이미지 URL
+  category: string;     // 알라딘 카테고리 (카카오 결과는 "")
 }

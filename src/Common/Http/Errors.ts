@@ -29,6 +29,14 @@ export class TooManyRequestsError extends Error {
   }
 }
 
+// 외부 API(도서 검색 등) 호출 실패 → 502, 응답 지연 → 504
+export class ExternalServiceError extends Error {
+  constructor(message: string, public readonly status: 502 | 504 = 502) {
+    super(message);
+    this.name = "ExternalServiceError";
+  }
+}
+
 export function errorMessage(ex: unknown): string {
   return ex instanceof Error ? ex.message : String(ex);
 }

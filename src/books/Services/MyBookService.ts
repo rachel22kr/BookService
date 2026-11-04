@@ -4,15 +4,17 @@ import { UserBook } from "../../Data/Entities/UserBook";
 import { BadHttpRequestError, InvalidOperationError } from "../../Common/Http/Errors";
 import { isNullOrWhiteSpace } from "../../Common/Validators/InputValidator";
 import { AddMyBookDto } from "../Dtos/AddMyBookDto";
+import { BookSearchResultDto } from "../Dtos/BookSearchResultDto";
 import { MyBookDto } from "../Dtos/MyBookDto";
 import { UpdatePageDto } from "../Dtos/UpdatePageDto";
+import { genreOf } from "../Genre";
 import { IBookService } from "./IBookService";
 import { IMyBookService } from "./IMyBookService";
 
 export class MyBookService implements IMyBookService {
   constructor(private readonly db: AppDbContext, private readonly bookService: IBookService) {}
 
-  // 위시리스트 추가: ISBN13으로 책을 찾고, 없으면 알라딘에서 가져와 Book 생성 → UserBook 생성
+  // 위시리스트 추가: ISBN13으로 책을 찾고, 없으면 외부 API에서 가져와 Book 생성 → UserBook 생성
   async addBook(userId: number, dto: AddMyBookDto): Promise<MyBookDto> {
     if (isNullOrWhiteSpace(dto.isbn13))
       throw new BadHttpRequestError("ISBN13이 필요합니다.");
@@ -32,17 +34,18 @@ export class MyBookService implements IMyBookService {
       await this.db.query<Book>(`SELECT ${BOOK_COLUMNS} FROM "Books" WHERE "Isbn13" = $1 LIMIT 1`, [isbn])
     ).rows[0];
     if (!book) {
-      const aladin = await this.bookService.lookupAladin(isbn);
-      if (!aladin) throw new InvalidOperationError("알라딘에서 해당 책을 찾을 수 없습니다.");
-      if (aladin.isbn13?.trim() !== isbn)
+      const found = await this.lookupExternal(isbn);
+      if (!found) throw new InvalidOperationError("해당 책 정보를 찾을 수 없습니다.");
+      if (found.isbn13?.trim() !== isbn)
         throw new InvalidOperationError("조회한 도서의 ISBN이 요청과 일치하지 않습니다.");
 
       book = (
         await this.db.query<Book>(
-          `INSERT INTO "Books" ("Title", "Author", "TotalPages", "Isbn13", "Publisher", "Cover", "CreatedAt")
-           VALUES ($1, $2, $3, $4, $5, $6, $7)
+          `INSERT INTO "Books" ("Title", "Author", "TotalPages", "Isbn13", "Publisher", "Cover", "Category", "Genre", "CreatedAt")
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
            RETURNING ${BOOK_COLUMNS}`,
-          [aladin.title, aladin.author, aladin.totalPages, aladin.isbn13, aladin.publisher, aladin.cover, new Date()]
+          [found.title, found.author, found.totalPages, found.isbn13, found.publisher, found.cover,
+           found.category || null, genreOf(found.category), new Date()]
         )
       ).rows[0];
     }
@@ -109,6 +112,14 @@ export class MyBookService implements IMyBookService {
     ]);
 
     return toDto(book, userBook);
+  }
+
+  // 페이지 수가 필요하므로 알라딘 단건 조회 우선, 알라딘에 없는 책만 카카오로 대체 (페이지 수 0)
+  // 알라딘 장애·설정 오류는 그대로 오류로 돌려줌: 카카오로 저장하면 페이지 수 0인 책이 DB에 계속 남기 때문
+  private async lookupExternal(isbn: string): Promise<BookSearchResultDto | null> {
+    const aladin = await this.bookService.lookupAladin(isbn);
+    if (aladin) return aladin;
+    return await this.bookService.lookupKakao(isbn);
   }
 
   private async findUserBook(userId: number, bookId: number): Promise<UserBook> {
