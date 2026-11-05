@@ -50,8 +50,8 @@ export class AuthService implements IAuthService {
 
   async login(dto: LoginDto): Promise<AuthResponse> {
     const result = await this.db.query<User>(
-      `SELECT ${USER_COLUMNS} FROM "Users" WHERE "Email" = $1 LIMIT 1`,
-      [dto.email]
+      `SELECT ${USER_COLUMNS} FROM "Users" WHERE LOWER("Email") = $1 LIMIT 1`,
+      [normalizeEmail(dto.email)]
     );
     const user = result.rows[0];
 
