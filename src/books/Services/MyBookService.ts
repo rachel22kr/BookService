@@ -36,6 +36,8 @@ export class MyBookService implements IMyBookService {
     if (!book) {
       const found = await this.lookupExternal(isbn);
       if (!found) throw new InvalidOperationError("해당 책 정보를 찾을 수 없습니다.");
+      if (found.isbn13?.trim() !== isbn)
+        throw new InvalidOperationError("조회한 도서의 ISBN이 요청과 일치하지 않습니다.");
 
       book = (
         await this.db.query<Book>(

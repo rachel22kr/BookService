@@ -6,7 +6,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     test: { environment: 'jsdom', include: ['src/**/*.test.jsx'] },
-    server: { host: '127.0.0.1', port: 5173, strictPort: true,
+    server: { host: 'localhost', port: 5173, strictPort: true,
       proxy: { '/api': { target: env.API_PROXY_TARGET || 'http://localhost:8080', changeOrigin: true } } },
     build: { outDir: '../wwwroot', emptyOutDir: false, assetsDir: 'react-assets' },
   };

@@ -29,7 +29,7 @@ describe('request state recovery', () => {
 
   it('retries the submitted search even when the input has since changed', async () => {
     const actor = userEvent.setup();
-    const api = { search: vi.fn().mockRejectedValueOnce(new Error('검색 실패')).mockResolvedValueOnce([]) };
+    const api = { shelf: vi.fn().mockResolvedValue([]), search: vi.fn().mockRejectedValueOnce(new Error('검색 실패')).mockResolvedValueOnce([]) };
     render(<Search api={api} notify={noop} refresh={noop} />);
     expect(screen.getByRole('status').textContent).toContain('책 제목');
     const input = screen.getByRole('textbox');
