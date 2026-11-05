@@ -12,7 +12,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 function setup(overrides = {}) {
-  const api = { search: vi.fn().mockResolvedValue([book]), add: vi.fn().mockResolvedValue({ ...book, bookId: 1, currentPage: 0, totalPages: 100 }), ...overrides };
+  const api = { shelf: vi.fn().mockResolvedValue([]), search: vi.fn().mockResolvedValue([book]), add: vi.fn().mockResolvedValue({ ...book, bookId: 1, currentPage: 0, totalPages: 100 }), ...overrides };
   const props = { api, notify: vi.fn(), refresh: vi.fn() };
   const view = render(<Search {...props} />);
   return { ...props, view, actor: userEvent.setup() };
@@ -24,6 +24,107 @@ async function search(actor, keyword = '책') {
 }
 
 describe('search and add books', () => {
+  it('matches owned ISBNs using trim only and keeps unowned editions available', async () => {
+    const { actor, api } = setup({
+      shelf: vi.fn().mockResolvedValue([{ ...book, isbn13: ` ${book.isbn13} ` }, { isbn13: null }]),
+      search: vi.fn().mockResolvedValue([
+        { ...book, isbn13: ` ${book.isbn13} ` },
+        { ...book, isbn13: '978-0000000001', title: '다른 식별자' },
+        { ...book, isbn13: '0000000001', title: 'ISBN10' },
+      ]),
+    });
+    await search(actor);
+    const owned = await screen.findByRole('button', { name: '✓ 내 책장에 있음' });
+    expect(owned.disabled).toBe(true);
+    expect(owned.className).toContain('book-registered');
+    expect(screen.getAllByRole('button', { name: '+ 내 책장에 추가' }).every(button => !button.disabled)).toBe(true);
+    await actor.click(owned);
+    await search(actor, '다시 검색');
+    expect(api.shelf).toHaveBeenCalledTimes(1);
+    expect(api.add).not.toHaveBeenCalled();
+  });
+
+  it('keeps ownership unknown during loading and failure, then retries independently of search', async () => {
+    const pending = deferred();
+    const { actor, api } = setup({ shelf: vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValueOnce([book]) });
+    await search(actor);
+    expect((await screen.findByRole('button', { name: '책장 확인 중…' })).disabled).toBe(true);
+    await act(async () => { pending.reject(new Error('책장 API 오류')); });
+    expect(screen.getByRole('alert').textContent).toContain('책장 API 오류');
+    const unknown = screen.getByRole('button', { name: '보유 여부 확인 필요' });
+    expect(unknown.disabled).toBe(true);
+    await actor.click(unknown);
+    expect(api.add).not.toHaveBeenCalled();
+    await actor.click(screen.getByRole('button', { name: '다시 시도' }));
+    expect((await screen.findByRole('button', { name: '✓ 내 책장에 있음' })).disabled).toBe(true);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(api.shelf).toHaveBeenCalledTimes(2);
+    expect(api.search).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats a successfully loaded empty shelf as unowned', async () => {
+    const { actor } = setup();
+    await search(actor);
+    expect((await screen.findByRole('button', { name: '+ 내 책장에 추가' })).disabled).toBe(false);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('reloads server ownership on reentry and refresh, including removals', async () => {
+    const api = { shelf: vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([book]).mockResolvedValueOnce([]), search: vi.fn().mockResolvedValue([book]) };
+    const first = setup(api);
+    await search(first.actor);
+    expect((await screen.findByRole('button', { name: '+ 내 책장에 추가' })).disabled).toBe(false);
+    first.view.unmount();
+    const second = setup(api);
+    await search(second.actor);
+    expect((await screen.findByRole('button', { name: '✓ 내 책장에 있음' })).disabled).toBe(true);
+    second.view.unmount();
+    const third = setup(api);
+    await search(third.actor);
+    expect((await screen.findByRole('button', { name: '+ 내 책장에 추가' })).disabled).toBe(false);
+    expect(api.shelf).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['resolve', 'reject'])('aborts an obsolete shelf read and ignores its late %s', async outcome => {
+    const pending = deferred();
+    const { actor, api, view, notify, refresh } = setup({ shelf: vi.fn().mockReturnValue(pending.promise) });
+    await search(actor);
+    const next = { ...api, shelf: vi.fn().mockResolvedValue([book]) };
+    view.rerender(<Search api={next} notify={notify} refresh={refresh} />);
+    await screen.findByRole('button', { name: '✓ 내 책장에 있음' });
+    expect(api.shelf.mock.calls[0][0].aborted).toBe(true);
+    await act(async () => { pending[outcome](outcome === 'resolve' ? [] : new Error('이전 조회 오류')); });
+    expect(screen.getByRole('button', { name: '✓ 내 책장에 있음' }).disabled).toBe(true);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps a confirmed addition when a revision reload returns an older shelf snapshot', async () => {
+    const pending = deferred();
+    const { actor, api, view, notify, refresh } = setup({ shelf: vi.fn().mockResolvedValueOnce([]).mockReturnValueOnce(pending.promise) });
+    await search(actor);
+    await actor.click(await screen.findByRole('button', { name: '+ 내 책장에 추가' }));
+    await screen.findByText('내 책장에 추가했어요.');
+    view.rerender(<Search api={api} revision={1} notify={notify} refresh={refresh} />);
+    await act(async () => { pending.resolve([]); });
+    expect(screen.getByRole('button', { name: '✓ 내 책장에 있음' }).disabled).toBe(true);
+    expect(api.add).toHaveBeenCalledTimes(1);
+  });
+
+  it('aborts a pending shelf read on leaving and ignores an add completion in a replacement API', async () => {
+    const pending = deferred();
+    const { actor, api, view, notify, refresh } = setup({ add: vi.fn().mockReturnValue(pending.promise) });
+    await search(actor);
+    await actor.click(await screen.findByRole('button', { name: '+ 내 책장에 추가' }));
+    const nextRead = deferred();
+    const next = { ...api, shelf: vi.fn().mockReturnValue(nextRead.promise) };
+    view.rerender(<Search api={next} notify={notify} refresh={refresh} />);
+    await act(async () => { pending.resolve(book); });
+    expect(screen.queryByRole('button', { name: '✓ 내 책장에 있음' })).toBeNull();
+    view.unmount();
+    expect(next.shelf.mock.calls[0][0].aborted).toBe(true);
+    await act(async () => { nextRead.resolve([book]); });
+  });
+
   it('prevents blank searches and trims keywords submitted by Enter and the search button', async () => {
     const { api, actor } = setup();
     expect(screen.getByRole('status').textContent).toContain('책 제목을 입력');
