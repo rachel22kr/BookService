@@ -293,6 +293,10 @@ button { border-radius: 6px; }
 .progress-bar { height: 100%; background: var(--accent); border-radius: inherit; }
 .shelf-progress-text { font-size: 11px; text-align: right; margin-top: 4px; }
 .shelf-meta { align-items: center; gap: 8px; }
+.status-badge { display: inline-block; align-self: flex-start; margin-bottom: 8px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1.6; }
+.status-NotStarted { background: #eef0ef; color: #5b625f; }
+.status-Reading { background: #e3efeb; color: var(--accent); }
+.status-Completed { background: var(--accent); color: #fff; }
 .shelf-meta .btn-danger { padding: 4px 0 4px 8px; }
 .back-button { margin-bottom: 16px; font-size: 12px; }
 .reader-page { position: relative; }
@@ -394,3 +398,15 @@ button { border-radius: 6px; }
   .book-information dl { grid-template-columns: 1fr; }
   .account-name { max-width: 64px; }
 }
+
+/* 읽고 싶은 책(책 좋아요) */
+.book-card { position: relative; }
+.like-toggle { width: 32px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 999px; background: var(--panel);
+  color: #9a9a9a; font-size: 17px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.like-toggle:hover:not(:disabled) { border-color: #e0a8a0; color: #d0574a; }
+.like-toggle.liked { color: #d0574a; border-color: #f3d6d2; background: #fdf1ef; }
+.search-like { position: absolute; top: 10px; right: 10px; }
+.search-page .book-card .book-info { padding-right: 32px; }
+.liked-section { margin-top: 32px; }
+.liked-actions { display: flex; align-items: center; gap: 8px; }
+.liked-actions .btn-secondary { flex: 1; min-width: 0; }

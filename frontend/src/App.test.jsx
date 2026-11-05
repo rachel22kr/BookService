@@ -32,6 +32,7 @@ beforeEach(() => {
     if (path === '/api/auth/email/send-code') return reply({ message: '인증코드를 발송했습니다.', expiresInSeconds: 600 });
     if (path === '/api/auth/email/verify') return reply({ message: '이메일 인증이 완료되었습니다.' });
     if (path === '/api/mybooks' && method === 'GET') return failShelf ? reply(null, 401) : reply(shelf);
+    if (path === '/api/likes' && method === 'GET') return reply([]);
     if (path.startsWith('/api/library/search')) {
       if (delaySearch) return delaySearch;
       return reply([{ title: '검색 도서', author: '검색 작가', isbn13: '9780000000000' }]);

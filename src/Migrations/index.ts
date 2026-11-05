@@ -7,6 +7,7 @@ import { AddBookGenreAndPreferredGenres } from "./20261103130000_AddBookGenreAnd
 import { CaseInsensitiveUserEmail } from "./20261105120000_CaseInsensitiveUserEmail";
 import { AddForeignKeysAndCleanup } from "./20261105130000_AddForeignKeysAndCleanup";
 import { AddReviewQueryIndexes } from "./20261105140000_AddReviewQueryIndexes";
+import { AddBookLikes } from "./20261105150000_AddBookLikes";
 
 // 적용 순서대로 나열 (새 마이그레이션은 아래에 추가)
 export const migrations: Migration[] = [
@@ -18,4 +19,5 @@ export const migrations: Migration[] = [
   CaseInsensitiveUserEmail,
   AddForeignKeysAndCleanup,
   AddReviewQueryIndexes,
+  AddBookLikes,
 ];

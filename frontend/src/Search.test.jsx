@@ -12,7 +12,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 function setup(overrides = {}) {
-  const api = { shelf: vi.fn().mockResolvedValue([]), search: vi.fn().mockResolvedValue([book]), add: vi.fn().mockResolvedValue({ ...book, bookId: 1, currentPage: 0, totalPages: 100 }), ...overrides };
+  const api = { shelf: vi.fn().mockResolvedValue([]), likes: vi.fn().mockResolvedValue([]), search: vi.fn().mockResolvedValue([book]), add: vi.fn().mockResolvedValue({ ...book, bookId: 1, currentPage: 0, totalPages: 100 }), ...overrides };
   const props = { api, notify: vi.fn(), refresh: vi.fn() };
   const view = render(<Search {...props} />);
   return { ...props, view, actor: userEvent.setup() };
@@ -234,6 +234,43 @@ describe('search and add books', () => {
     expect(screen.getByRole('button', { name: '✓ 내 책장에 있음' }).disabled).toBe(true);
     expect(api.add).toHaveBeenCalledTimes(1);
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('likes a search result by ISBN and unlikes it by the returned bookId', async () => {
+    const { actor, api, notify } = setup({ like: vi.fn().mockResolvedValue({ ...book, bookId: 7 }), unlike: vi.fn().mockResolvedValue(null) });
+    await search(actor);
+    const heart = await screen.findByRole('button', { name: `${book.title} 읽고 싶은 책에 담기` });
+    expect(heart.getAttribute('aria-pressed')).toBe('false');
+    await actor.click(heart);
+    expect(api.like).toHaveBeenCalledExactlyOnceWith(book.isbn13);
+    const liked = await screen.findByRole('button', { name: `${book.title} 좋아요 취소` });
+    expect(liked.getAttribute('aria-pressed')).toBe('true');
+    expect(notify).toHaveBeenCalledWith('읽고 싶은 책에 담았어요');
+    await actor.click(liked);
+    expect(api.unlike).toHaveBeenCalledExactlyOnceWith(7);
+    await screen.findByRole('button', { name: `${book.title} 읽고 싶은 책에 담기` });
+    // 좋아요는 책장 추가와 별개
+    expect(api.add).not.toHaveBeenCalled();
+  });
+
+  it('shows hearts already liked on the server and keeps the state on failure', async () => {
+    const { actor, api, notify } = setup({ likes: vi.fn().mockResolvedValue([{ ...book, isbn13: ` ${book.isbn13} `, bookId: 3 }]),
+      unlike: vi.fn().mockRejectedValue(new Error('취소 실패')) });
+    await search(actor);
+    await actor.click(await screen.findByRole('button', { name: `${book.title} 좋아요 취소` }));
+    expect(api.unlike).toHaveBeenCalledExactlyOnceWith(3);
+    expect(notify).toHaveBeenCalledWith('취소 실패', true);
+    expect(screen.getByRole('button', { name: `${book.title} 좋아요 취소` }).disabled).toBe(false);
+  });
+
+  it('disables hearts when the liked list cannot be loaded', async () => {
+    const { actor, api } = setup({ likes: vi.fn().mockRejectedValue(new Error('좋아요 API 오류')), like: vi.fn() });
+    await search(actor);
+    const heart = await screen.findByRole('button', { name: `${book.title} 읽고 싶은 책에 담기` });
+    expect(heart.disabled).toBe(true);
+    expect(screen.getByRole('alert').textContent).toContain('좋아요 API 오류');
+    await actor.click(heart);
+    expect(api.like).not.toHaveBeenCalled();
   });
 
   it('does not send an add request for missing ISBN data', async () => {

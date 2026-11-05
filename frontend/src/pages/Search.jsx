@@ -6,6 +6,15 @@ export default function Search({ api, revision, notify, refresh }) {
   const shelf = useResource(signal => api.shelf(signal), [api, revision]);
   // Match the server: trim only; do not remove hyphens or convert ISBN-10.
   const owned = useMemo(() => new Set(shelf.data.map(book => book.isbn13?.trim()).filter(Boolean)), [shelf.data]);
+  const likes = useResource(signal => api.likes(signal), [api, revision]);
+  // ISBN13 → bookId. 하트를 누른 결과는 서버 재조회 없이 이 화면에서 바로 반영한다.
+  const [likeOverrides, setLikeOverrides] = useState({});
+  const likedIds = useMemo(() => {
+    const map = new Map(likes.data.map(book => [book.isbn13?.trim(), book.bookId]).filter(([isbn13]) => isbn13));
+    for (const [isbn13, bookId] of Object.entries(likeOverrides)) bookId === null ? map.delete(isbn13) : map.set(isbn13, bookId);
+    return map;
+  }, [likes.data, likeOverrides]);
+  const [liking, setLiking] = useState(null);
   const [keyword, setKeyword] = useState('');
   const [state, setState] = useState({ data: [], loading: false, searched: false, error: '' });
   const [adding, setAdding] = useState(null);
@@ -22,6 +31,8 @@ export default function Search({ api, revision, notify, refresh }) {
     registered.current = new Set();
     setAddResults({});
     setAdding(null);
+    setLikeOverrides({});
+    setLiking(null);
     addLock.current = false;
     return () => { controller.abort(); active.current?.abort(); };
   }, [api]);
@@ -70,18 +81,42 @@ export default function Search({ api, revision, notify, refresh }) {
     }
     finally { if (!controller.signal.aborted) { addLock.current = false; setAdding(null); } }
   }
+  async function toggleLike(isbn13) {
+    if (!isbn13 || liking !== null || likes.loading || likes.error) return;
+    const controller = lifetime.current;
+    const likedId = likedIds.get(isbn13);
+    setLiking(isbn13);
+    try {
+      if (likedId !== undefined) {
+        await api.unlike(likedId);
+        if (!controller.signal.aborted) setLikeOverrides(values => ({ ...values, [isbn13]: null }));
+        notify('좋아요를 취소했어요');
+      } else {
+        const liked = await api.like(isbn13);
+        if (!controller.signal.aborted) setLikeOverrides(values => ({ ...values, [isbn13]: liked.bookId }));
+        notify('읽고 싶은 책에 담았어요');
+      }
+    } catch (e) {
+      notify(e?.message || '좋아요를 처리하지 못했어요. 다시 시도해주세요.', true);
+    } finally { if (!controller.signal.aborted) setLiking(null); }
+  }
   return <section className="search-page"><div className="sr-only"><Heading title="책 검색">책을 검색해 책장에 추가하세요.</Heading></div>
     <form className="search-bar" onSubmit={search}><div className="search-input"><span aria-hidden="true">⌕</span><input aria-label="책 제목" placeholder="책 제목을 입력하세요" value={keyword} onChange={e => { setKeyword(e.target.value); setValidation(''); }} required /></div>
       <button>검색</button></form>
     {validation && <Empty error>{validation}</Empty>}
     {shelf.error && <Empty error onRetry={shelf.retry}>책장 보유 여부를 확인하지 못했어요. {shelf.error}</Empty>}
+    {likes.error && <Empty error onRetry={likes.retry}>읽고 싶은 책 목록을 확인하지 못했어요. {likes.error}</Empty>}
     <div className="book-grid">{state.loading ? <Loading>검색 중이에요…</Loading> : state.error ? <Empty error onRetry={() => runSearch(submittedKeyword.current)}>{state.error}</Empty> :
       !state.searched ? <Empty>책 제목을 입력해 검색해보세요.</Empty> : !state.data.length ? <Empty>결과 없음</Empty> : state.data.map((book, index) => {
         const isbn13 = book.isbn13?.trim();
         const result = addResults[isbn13];
         const isRegistered = owned.has(isbn13) || result?.registered;
+        const liked = likedIds.has(isbn13);
         return (
         <article className="book-card" key={`${book.isbn13}-${index}`}><Cover className="book-cover" src={book.cover} title={book.title} />
+          {isbn13 && <button type="button" className={`like-toggle search-like${liked ? ' liked' : ''}`} aria-pressed={liked}
+            aria-label={liked ? `${book.title} 좋아요 취소` : `${book.title} 읽고 싶은 책에 담기`}
+            disabled={liking !== null || likes.loading || !!likes.error} onClick={() => toggleLike(isbn13)}>{liked ? '♥' : '♡'}</button>}
           <div className="book-info"><div className="book-title">{book.title}</div><div className="book-author">{book.author}</div>
             <div className="book-pub">{book.publisher}</div><div className="book-actions">
               <button className={`btn-secondary btn-sm${isRegistered ? ' book-registered' : ''}`} disabled={adding !== null || !isbn13 || isRegistered || shelf.loading || !!shelf.error} onClick={() => add(isbn13)}>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createApi, readSession, saveSession } from './api.js';
 import Auth from './pages/Auth.jsx';
 import Shelf from './pages/Shelf.jsx';
+import LikedBooks from './pages/LikedBooks.jsx';
 import Search from './pages/Search.jsx';
 import Reader from './pages/Reader.jsx';
 import MyReviews from './pages/MyReviews.jsx';
@@ -45,7 +46,9 @@ export default function App() {
         <span className="account-name" title={session.user.email}>{session.user.name}</span>
         <button className="logout" onClick={() => changeSession(null)}>로그아웃</button></div></header>
       <main className="main" key={session.user.id}>
-        {page === 'shelf' && <Shelf {...shared} searchBooks={() => setPage('search')} openBook={selected => { setBook(selected); setPage('reader'); }} />}
+        {page === 'shelf' && <>
+          <Shelf {...shared} searchBooks={() => setPage('search')} openBook={selected => { setBook(selected); setPage('reader'); }} />
+          <LikedBooks {...shared} /></>}
         {page === 'search' && <Search {...shared} />}
         {page === 'reader' && book && <Reader key={book.bookId} {...shared} book={book} setBook={forSession(setBook)} back={() => setPage('shelf')} />}
         {page === 'myreviews' && <MyReviews {...shared} />}

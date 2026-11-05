@@ -1,3 +1,5 @@
+import { ReadingStatus } from "../ReadingStatus";
+
 export interface MyBookDto {
   bookId: number;
   title: string;
@@ -7,5 +9,6 @@ export interface MyBookDto {
   publisher: string | null;
   isbn13: string | null;
   currentPage: number;
+  status: ReadingStatus;
   addedAt: Date;
 }
