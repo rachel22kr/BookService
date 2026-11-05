@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Shelf from './pages/Shelf.jsx';
+import { statusOf } from './readingProgress.js';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const book = { bookId: 12, title: '책장 도서', author: '작가', currentPage: 25, totalPages: 100 };
@@ -91,5 +92,34 @@ describe('bookshelf progress and supported actions', () => {
     finish(null);
     await waitFor(() => expect(props.refresh).toHaveBeenCalledTimes(1));
     expect(props.openBook).not.toHaveBeenCalled();
+  });
+});
+
+describe('reading status', () => {
+  it.each([
+    [0, 100, undefined, 'NotStarted'], [1, 100, undefined, 'Reading'], [99, 100, undefined, 'Reading'],
+    [100, 100, undefined, 'Completed'], [150, 100, undefined, 'Completed'],
+    [30, 0, undefined, 'Reading'], [0, 0, undefined, 'NotStarted'], [null, 100, undefined, null],
+    [10, 100, 'Completed', 'Completed'], [10, 100, 'bogus', 'Reading'],
+  ])('derives page %s / %s (api status %s) as %s', (currentPage, totalPages, status, expected) => {
+    expect(statusOf({ currentPage, totalPages, status })).toBe(expected);
+  });
+
+  it('labels each book and summarizes the shelf by status', async () => {
+    setup([
+      { ...book, bookId: 1, title: '안 읽은 책', currentPage: 0, status: 'NotStarted' },
+      { ...book, bookId: 2, title: '읽는 책', currentPage: 40, status: 'Reading' },
+      { ...book, bookId: 3, title: '다 읽은 책', currentPage: 100, status: 'Completed' },
+    ]);
+    const cards = await screen.findAllByRole('article');
+    expect(cards.map(card => card.querySelector('.status-badge').textContent)).toEqual(['읽기 전', '읽는 중', '완독']);
+    expect(screen.getByLabelText('독서 상태 요약').textContent).toBe('읽기 전 1권 · 읽는 중 1권 · 완독 1권');
+  });
+
+  it('shows no badge or summary text it cannot back up', async () => {
+    setup([{ ...book, currentPage: undefined }]);
+    await screen.findByText('진행률 계산 불가 · 현재 페이지 정보 없음');
+    expect(document.querySelector('.status-badge')).toBeNull();
+    expect(screen.getByLabelText('독서 상태 요약').textContent).toBe('읽기 전 0권 · 읽는 중 0권 · 완독 0권');
   });
 });

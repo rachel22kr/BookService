@@ -137,7 +137,8 @@ export const swaggerDocument = {
         type: "object",
         properties: {
           bookId: int, title: str, author: str, totalPages: int, cover: strNull,
-          publisher: strNull, isbn13: strNull, currentPage: int, addedAt: date,
+          publisher: strNull, isbn13: strNull, currentPage: int,
+          status: { type: "string", enum: ["NotStarted", "Reading", "Completed"] }, addedAt: date,
         },
       },
       CreateReviewDto: { type: "object", properties: { bookId: int, page: int, content: str } },

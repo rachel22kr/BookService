@@ -8,6 +8,7 @@ import { BookSearchResultDto } from "../Dtos/BookSearchResultDto";
 import { MyBookDto } from "../Dtos/MyBookDto";
 import { UpdatePageDto } from "../Dtos/UpdatePageDto";
 import { genreOf } from "../Genre";
+import { readingStatusOf } from "../ReadingStatus";
 import { IBookService } from "./IBookService";
 import { IMyBookService } from "./IMyBookService";
 
@@ -72,7 +73,7 @@ export class MyBookService implements IMyBookService {
   }
 
   async getMyBooks(userId: number): Promise<MyBookDto[]> {
-    const result = await this.db.query<MyBookDto>(
+    const result = await this.db.query<Omit<MyBookDto, "status">>(
       `SELECT b."Id" AS "bookId", b."Title" AS title, b."Author" AS author,
               b."TotalPages" AS "totalPages", b."Cover" AS cover, b."Publisher" AS publisher,
               b."Isbn13" AS isbn13, ub."CurrentPage" AS "currentPage", ub."AddedAt" AS "addedAt"
@@ -82,7 +83,7 @@ export class MyBookService implements IMyBookService {
        ORDER BY ub."AddedAt" DESC`,
       [userId]
     );
-    return result.rows;
+    return result.rows.map(row => ({ ...row, status: readingStatusOf(row.currentPage, row.totalPages) }));
   }
 
   async removeBook(userId: number, bookId: number): Promise<void> {
@@ -144,6 +145,7 @@ function toDto(book: Book, userBook: UserBook): MyBookDto {
     publisher: book.publisher,
     isbn13: book.isbn13,
     currentPage: userBook.currentPage,
+    status: readingStatusOf(userBook.currentPage, book.totalPages),
     addedAt: userBook.addedAt,
   };
 }

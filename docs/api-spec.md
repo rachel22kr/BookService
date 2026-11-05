@@ -94,6 +94,7 @@ interface MyBookDto {
   totalPages: number;            // 0이면 페이지 수 모름
   cover: string | null; publisher: string | null; isbn13: string | null;
   currentPage: number;           // 0부터 시작
+  status: "NotStarted" | "Reading" | "Completed"; // 페이지로 계산한 독서 상태 (저장 안 함)
   addedAt: string;
 }
 
@@ -228,6 +229,7 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 - 책장은 사용자당 **최대 3권**.
 - 책장 추가 시 DB에 없는 책이면 알라딘 단건 조회로 페이지 수까지 받아 `Books`에 저장한다 (ISBN13 기준 중복 제거). 알라딘에 **없는 책만** 카카오 ISBN 조회로 저장하며, 이때 `totalPages`는 0. 알라딘 장애(502/504)나 키 미설정(400)은 그대로 오류로 돌려준다 (카카오로 저장하면 페이지 수 0인 책이 DB에 계속 남기 때문).
 - `currentPage`는 0 이상, `totalPages`가 0보다 크면 그 이하.
+- `status`는 응답마다 계산한다: `currentPage`가 0이면 `NotStarted`(읽기 전), `totalPages`가 0보다 크고 `currentPage >= totalPages`면 `Completed`(완독), 그 외는 `Reading`(읽는 중). 페이지 수를 모르는 책(`totalPages` 0)은 완독으로 판정하지 않는다.
 
 주요 오류 (모두 `400 { message }`)
 - 책장에는 최대 3권까지 담을 수 있습니다.
