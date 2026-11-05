@@ -72,7 +72,7 @@ async function seedLegacyDatabase(db: Pool) {
   const users: [number, string, string, string | null][] = [
     [1, "중복A", "Dup@X.com", hash], // 2와 대소문자·공백만 다른 중복
     [2, "중복B", "dup@x.com ", hash],
-    [3, "대문자", "Bob@Example.COM", hash], // 정규화 대상
+    [3, "대문자", "Bob@Example.COM", hash], // 대소문자는 그대로 유지돼야 함
     [4, "탭", "\ttab@x.com\n", hash], // 탭·개행 (BTRIM으로는 안 지워짐)
     [5, "옛해시", "legacy@x.com", "AQAAAAEAACcQAAAA"], // bcrypt가 아닌 해시 (C2)
     [6, "수단없음", "none@x.com", null], // 비밀번호 없음 + 소셜 연결 없음 (C3)
@@ -135,9 +135,9 @@ async function rehearse(config: PoolConfig) {
     const emails = Object.fromEntries(
       (await db.query<{ id: number; email: string }>(`SELECT "Id" AS id, "Email" AS email FROM "Users"`)).rows.map((r) => [r.id, r.email])
     );
-    check(emails[3] === "bob@example.com", "이메일 소문자화", emails[3]);
+    check(emails[3] === "Bob@Example.COM", "이메일 대소문자 그대로 유지", emails[3]);
     check(emails[4] === "tab@x.com", "이메일 앞뒤 탭·개행 제거", JSON.stringify(emails[4]));
-    check((await count(db, `SELECT COUNT(*)::int AS n FROM "_mig_backup_Users_Email"`)) === 3, "바뀐 이메일 3건 원래 값 백업");
+    check((await count(db, `SELECT COUNT(*)::int AS n FROM "_mig_backup_Users_Email"`)) === 1, "공백 제거한 이메일 1건 원래 값 백업");
     check((await count(db, `SELECT COUNT(*)::int AS n FROM "UserBooks"`)) === 1, "고아 책장 2건 삭제");
     check((await count(db, `SELECT COUNT(*)::int AS n FROM "_mig_backup_UserBooks"`)) === 2, "고아 책장 2건 백업");
     check((await count(db, `SELECT COUNT(*)::int AS n FROM "_mig_backup_Reviews"`)) === 1, "고아 한줄평 1건 백업");
@@ -149,10 +149,10 @@ async function rehearse(config: PoolConfig) {
     check(after.counts.UserBooks === before.counts.UserBooks! - 2 && after.counts.Reviews === before.counts.Reviews! - 1, "행 수 차이 = 삭제한 고아 행 수 (검증 V1)", { before: before.counts, after: after.counts });
 
     console.log("\n== 5. 제약조건");
-    const ck = await errorOf(() => db.query(`INSERT INTO "Users" ("Name", "Email", "EmailVerified", "CreatedAt") VALUES ('x', 'Upper@X.com', TRUE, now())`));
-    check(ck?.code === "23514", "정규화 안 된 이메일 저장 거부 (CHECK)", ck?.code);
+    const ck = await errorOf(() => db.query(`INSERT INTO "Users" ("Name", "Email", "EmailVerified", "CreatedAt") VALUES ('x', ' pad@X.com', TRUE, now())`));
+    check(ck?.code === "23514", "앞뒤 공백 있는 이메일 저장 거부 (CHECK)", ck?.code);
     const uq = await errorOf(() => db.query(`INSERT INTO "Users" ("Name", "Email", "EmailVerified", "CreatedAt") VALUES ('x', 'bob@example.com', TRUE, now())`));
-    check(uq?.code === "23505", "같은 이메일 저장 거부 (UNIQUE)", uq?.code);
+    check(uq?.code === "23505", "대소문자만 다른 같은 이메일 저장 거부 (UNIQUE LOWER)", uq?.code);
     const fkBook = await errorOf(() => db.query(`DELETE FROM "Books" WHERE "Id" = 1`));
     check(fkBook?.code === "23001" || fkBook?.code === "23503", "책장·한줄평이 있는 책 삭제 차단 (RESTRICT)", fkBook?.code);
     const fkUser = await errorOf(() => db.query(`INSERT INTO "UserBooks" ("UserId", "BookId", "CurrentPage", "AddedAt") VALUES (12345, 1, 0, now())`));
@@ -176,7 +176,7 @@ async function rehearse(config: PoolConfig) {
       "같은 이메일 동시 가입: 1건만 성공, 나머지 '이미 가입된 이메일' (검증 V8)",
       rejected.map((r) => r.reason?.name)
     );
-    check((await count(db, `SELECT COUNT(*)::int AS n FROM "Users" WHERE "Email" = 'race@x.com'`)) === 1, "대문자로 가입해도 소문자로 저장 (검증 V7)");
+    check((await count(db, `SELECT COUNT(*)::int AS n FROM "Users" WHERE "Email" = 'Race@X.com'`)) === 1, "입력한 대소문자 그대로 저장 (검증 V7)");
     const dupCase = await errorOf(() => auth.register({ name: "x", email: "RACE@x.com", password: PASSWORD, passwordConfirm: PASSWORD }));
     check(dupCase?.name === "InvalidOperationError", "대소문자만 바꾼 재가입 거부 (검증 V8)", dupCase?.name);
     const profile = { provider: "google", providerUserId: "rehearsal-sub", email: "Social@X.com", name: "소셜", emailVerified: true };
@@ -195,7 +195,7 @@ async function rehearse(config: PoolConfig) {
       check(near.includes("IX_Reviews_BookId_Page_CreatedAt") && !/\bSort\b/.test(near), "한줄평 조회가 인덱스로 정렬까지 처리");
       const mine = await plan(`SELECT * FROM "Reviews" WHERE "WriterId" = 3 ORDER BY "CreatedAt" DESC`);
       check(mine.includes("IX_Reviews_WriterId_CreatedAt") && !/\bSort\b/.test(mine), "내 한줄평 조회가 인덱스로 정렬까지 처리");
-      const email = await plan(`SELECT * FROM "Users" WHERE "Email" = 'bob@example.com'`);
+      const email = await plan(`SELECT * FROM "Users" WHERE LOWER("Email") = 'bob@example.com'`);
       check(email.includes("IX_Users_Email"), "이메일 조회가 IX_Users_Email 사용");
     } finally {
       client.release();

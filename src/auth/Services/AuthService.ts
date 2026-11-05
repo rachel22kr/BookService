@@ -34,8 +34,8 @@ export class AuthService implements IAuthService {
 
     const email = normalizeEmail(dto.email);
 
-    // Users.Email은 소문자로 정규화돼 저장됨 (NormalizeUserEmail 마이그레이션 + CHECK 제약)
-    const existing = await this.db.query(`SELECT 1 FROM "Users" WHERE "Email" = $1 LIMIT 1`, [email]);
+    // 이메일은 입력한 대소문자 그대로 저장하고, 비교만 대소문자 구분 없이 함 (IX_Users_Email = LOWER("Email"))
+    const existing = await this.db.query(`SELECT 1 FROM "Users" WHERE LOWER("Email") = $1 LIMIT 1`, [email]);
     if ((existing.rowCount ?? 0) > 0)
       throw new InvalidOperationError("이미 가입된 이메일입니다.");
 
@@ -48,7 +48,7 @@ export class AuthService implements IAuthService {
         `INSERT INTO "Users" ("Name", "Email", "PasswordHash", "EmailVerified", "CreatedAt")
          VALUES ($1, $2, $3, TRUE, $4)
          RETURNING ${USER_COLUMNS}`,
-        [dto.name, email, bcrypt.hashSync(dto.password, 10), new Date()]
+        [dto.name, dto.email.trim(), bcrypt.hashSync(dto.password, 10), new Date()]
       );
       user = result.rows[0];
     } catch (err) {
@@ -63,7 +63,7 @@ export class AuthService implements IAuthService {
 
   async login(dto: LoginDto): Promise<AuthResponse> {
     const result = await this.db.query<User>(
-      `SELECT ${USER_COLUMNS} FROM "Users" WHERE "Email" = $1 LIMIT 1`,
+      `SELECT ${USER_COLUMNS} FROM "Users" WHERE LOWER("Email") = $1 LIMIT 1`,
       [normalizeEmail(dto.email)]
     );
     const user = result.rows[0];
@@ -93,7 +93,7 @@ export class AuthService implements IAuthService {
     try {
       await client.query("BEGIN");
       const existing = await client.query<{ id: number }>(
-        `SELECT "Id" AS id FROM "Users" WHERE "Email" = $1 LIMIT 1 FOR UPDATE`,
+        `SELECT "Id" AS id FROM "Users" WHERE LOWER("Email") = $1 LIMIT 1 FOR UPDATE`,
         [email]
       );
       let userId = existing.rows[0]?.id;
@@ -101,7 +101,7 @@ export class AuthService implements IAuthService {
         const created = await client.query<{ id: number }>(
           `INSERT INTO "Users" ("Name", "Email", "PasswordHash", "EmailVerified", "CreatedAt")
            VALUES ($1, $2, NULL, TRUE, $3) RETURNING "Id" AS id`,
-          [profile.name, email, new Date()]
+          [profile.name, profile.email.trim(), new Date()]
         );
         userId = created.rows[0].id;
       } else {

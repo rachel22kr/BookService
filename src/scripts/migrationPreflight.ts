@@ -1,7 +1,7 @@
 import { configuration } from "../Common/Configuration";
 import { AppDbContext, createDbContext } from "../Data/AppDbContext";
 import { migrations } from "../Migrations";
-import { NORMALIZED_EMAIL_SQL } from "../Migrations/20261105120000_NormalizeUserEmail";
+import { NORMALIZED_EMAIL_SQL } from "../Migrations/20261105120000_CaseInsensitiveUserEmail";
 
 // 이관 사전 점검 (docs/db-auth-migration.md 7.1 C1~C7). 읽기 전용, 데이터를 바꾸지 않음
 // 실행: npm run build 후 npm run migrate:check  (운영 컨테이너: node dist/scripts/migrationPreflight.js)

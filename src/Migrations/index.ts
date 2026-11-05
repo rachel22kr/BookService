@@ -4,7 +4,7 @@ import { AddBookFieldsAndUserBook } from "./20260522110929_AddBookFieldsAndUserB
 import { AddEmailVerificationAndSocialLogin } from "./20261018120000_AddEmailVerificationAndSocialLogin";
 import { AddReviewReactions } from "./20261103120000_AddReviewReactions";
 import { AddBookGenreAndPreferredGenres } from "./20261103130000_AddBookGenreAndPreferredGenres";
-import { NormalizeUserEmail } from "./20261105120000_NormalizeUserEmail";
+import { CaseInsensitiveUserEmail } from "./20261105120000_CaseInsensitiveUserEmail";
 import { AddForeignKeysAndCleanup } from "./20261105130000_AddForeignKeysAndCleanup";
 import { AddReviewQueryIndexes } from "./20261105140000_AddReviewQueryIndexes";
 
@@ -15,7 +15,7 @@ export const migrations: Migration[] = [
   AddEmailVerificationAndSocialLogin,
   AddReviewReactions,
   AddBookGenreAndPreferredGenres,
-  NormalizeUserEmail,
+  CaseInsensitiveUserEmail,
   AddForeignKeysAndCleanup,
   AddReviewQueryIndexes,
 ];

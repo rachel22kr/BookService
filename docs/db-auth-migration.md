@@ -57,7 +57,7 @@
 | 항목 | 현재 방식 | 관련 코드 |
 | --- | --- | --- |
 | 비밀번호 | bcrypt (`bcryptjs`, cost 10) 해시를 `Users.PasswordHash`에 저장. 소셜 전용 계정은 NULL | `src/auth/Services/AuthService.ts` |
-| 이메일 | 가입·소셜 로그인 시 `trim().toLowerCase()`로 정규화해 저장 | `normalizeEmail()` |
+| 이메일 | 가입·소셜 로그인 시 앞뒤 공백만 제거하고 **입력한 대소문자 그대로** 저장. 조회·중복 검사는 `LOWER("Email") = normalizeEmail(입력)`으로 대소문자 구분 없이 비교 | `normalizeEmail()` |
 | 이메일 인증 | `EmailVerifications`에 코드 해시 보관 (10분 만료, 인증 후 30분 안에 가입). 가입 완료 시 삭제 | `EmailVerificationService.ts` |
 | 소셜 로그인 | `UserLogins`에 (Provider, ProviderUserId) → UserId 연결 | `findOrCreateSocialUser()` |
 | 토큰 | JWT HS256, 7일, `sub` = Users.Id. 키는 `Jwt__Key`를 ASCII 바이트로 변환 | `buildAuthResponse()` |
@@ -78,7 +78,7 @@
 ## 3. 목표 구조
 
 ```
-Users (Email UNIQUE, 소문자 정규화 CHECK)
+Users (LOWER(Email) UNIQUE, 앞뒤 공백 없음 CHECK)
  ├─< UserLogins            FK CASCADE   (기존 유지)
  ├─< UserPreferredGenres   FK CASCADE   (기존 유지)
  ├─< UserBooks             FK CASCADE  ── FK RESTRICT ─> Books   (+ ReadingStatus)
@@ -96,7 +96,7 @@ FK 삭제 규칙
 
 | 테이블 | 처리 | 규칙 |
 | --- | --- | --- |
-| `Users` | **정제 후 이관** | 이메일 정규화, 중복 해소, Id 보존 (5장) |
+| `Users` | **정제 후 이관** | 이메일 앞뒤 공백 제거(대소문자 유지), 중복 해소, Id 보존 (5장) |
 | `UserLogins` | 그대로 이관 | UserId 보존이 전제 |
 | `Books` | 그대로 이관 | Id 보존. 장르·페이지 누락분은 이관 후 `npm run backfill:books`로 보강 (선택) |
 | `UserBooks` | **정제 후 이관** | 고아 행 제거, ReadingStatus 백필 |
@@ -110,17 +110,17 @@ FK 삭제 규칙
 
 ## 5. 사용자 인증 데이터 이관 규칙
 
-### 5.1 이메일 정규화와 중복 처리
+### 5.1 이메일 대소문자 처리와 중복 처리
 
 1. **사전 점검**으로 `LOWER(TRIM(Email))` 기준 중복 계정을 찾는다 (7.1의 쿼리 C1).
 2. 중복이 **있으면 마이그레이션을 중단**한다 (`RAISE EXCEPTION`으로 목록 출력).
    - 자동 병합은 하지 않는다. 두 계정 모두 책장, 한줄평, 반응을 가질 수 있고, `UserBooks (UserId, BookId)` 같은 유일성 제약 때문에 기계적으로 합치면 데이터가 충돌하거나 사라진다.
    - 운영자가 계정 소유자와 확인한 뒤 남길 계정을 정해 수동으로 정리하고 다시 실행한다. 현재 사용자 규모(팀 프로젝트)에서는 수동 처리가 가장 안전하다.
-3. 중복이 없으면 모든 Email을 `LOWER(TRIM(Email))`로 바꾼다.
+3. 중복이 없으면 Email의 **앞뒤 공백만** 제거한다. 대소문자는 바꾸지 않는다 (사용자가 입력한 표기를 그대로 보관).
 4. 제약조건을 추가한다.
-   - `UNIQUE ("Email")`: 동시 가입 경쟁 상태까지 DB가 막아준다.
-   - `CHECK ("Email" = LOWER(BTRIM("Email")))`: 앞으로 정규화되지 않은 값이 들어오지 못하게 한다.
-5. 로그인 쿼리도 입력값을 정규화해서 비교하도록 함께 바꿔야 한다 (10장 C1).
+   - `UNIQUE (LOWER("Email"))`: 대소문자만 다른 중복 가입과 동시 가입 경쟁 상태까지 DB가 막아준다.
+   - `CHECK ("Email" = TRIM("Email"))`: 앞뒤 공백이 붙은 값이 들어오지 못하게 한다.
+5. 로그인·가입·소셜 로그인 쿼리는 `LOWER("Email") = $1`, 입력값은 `normalizeEmail()`(trim + 소문자)로 비교한다. 인덱스 식과 같아서 `IX_Users_Email`을 그대로 사용한다 (10장 C1, C7).
 
 ### 5.2 비밀번호 해시
 
@@ -165,15 +165,15 @@ JWT는 서버가 따로 저장하지 않는 토큰이고, `sub`에 Users.Id가 �
 
 | 순서 | ID (안) | 내용 | 대상 문제 | 되돌리기 |
 | --- | --- | --- | --- | --- |
-| M1 | `20261105120000_NormalizeUserEmail` | 중복 검사 → 이메일 소문자화 → UNIQUE·CHECK | P1 | 제약조건 제거만 가능 (원래 대소문자는 백업 테이블에서 복원) |
+| M1 | `20261105120000_CaseInsensitiveUserEmail` | 중복 검사 → 앞뒤 공백 제거(대소문자 유지) → `LOWER(Email)` UNIQUE·CHECK | P1 | 제약조건 제거, 원래 공백은 백업 테이블에서 복원 |
 | M2 | `20261105130000_AddForeignKeysAndCleanup` | 고아 행 백업·삭제 → FK 추가 → 반응 카운트 재계산 | P2, P3 | FK 제거, 백업에서 행 복원 |
 | M3 | `20261105140000_AddReviewQueryIndexes` | 한줄평 조회 인덱스 (`(BookId, Page, CreatedAt)`, `(WriterId, CreatedAt)`, `UserBooks(BookId)`) | P4 | 인덱스 제거 |
 | M4 | `20261105150000_AddReadingStatus` | 독서 상태 컬럼 + 백필 (**1.2.1.4 합의 후 적용**) | P7 | 컬럼 제거 |
 | M5 | (선택) `AddOAuthStore` | OAuth state·교환 코드 테이블 | P5 | 테이블 제거 |
 
-### M1. 이메일 정규화
+### M1. 이메일 대소문자 구분 없는 유일성
 
-> 구현에서는 아래 `LOWER(BTRIM("Email"))` 대신 `LOWER(REGEXP_REPLACE("Email", '^\s+|\s+$', '', 'g'))`를 쓴다. `BTRIM`은 공백(' ')만 지우지만 앱의 `normalizeEmail()`(JS `trim()`)은 탭·개행도 지우므로, 둘이 다르면 중복 검사를 빠져나가거나 정규화 후에도 로그인이 안 되는 계정이 생긴다. 중복 시 오류 메시지에는 이메일 대신 `Users.Id` 묶음만 출력한다 (서버 로그 개인정보 방지).
+> 구현에서는 아래 `BTRIM("Email")` 대신 `REGEXP_REPLACE("Email", '^\s+|\s+$', '', 'g')`를 쓴다. `BTRIM`은 공백(' ')만 지우지만 앱의 `normalizeEmail()`(JS `trim()`)은 탭·개행도 지우므로, 둘이 다르면 중복 검사를 빠져나가거나 이관 후에도 로그인이 안 되는 계정이 생긴다. 중복 시 오류 메시지에는 이메일 대신 `Users.Id` 묶음만 출력한다 (서버 로그 개인정보 방지).
 
 ```sql
 -- 1) 대소문자·공백만 다른 중복이 있으면 중단
@@ -189,14 +189,14 @@ BEGIN
   END IF;
 END $$;
 
--- 2) 바뀌는 행만 백업 후 정규화
+-- 2) 앞뒤 공백이 있는 행만 백업 후 공백 제거 (대소문자는 그대로)
 CREATE TABLE "_mig_backup_Users_Email" AS
-  SELECT "Id", "Email" FROM "Users" WHERE "Email" <> LOWER(BTRIM("Email"));
-UPDATE "Users" SET "Email" = LOWER(BTRIM("Email")) WHERE "Email" <> LOWER(BTRIM("Email"));
+  SELECT "Id", "Email" FROM "Users" WHERE "Email" <> BTRIM("Email");
+UPDATE "Users" SET "Email" = BTRIM("Email") WHERE "Email" <> BTRIM("Email");
 
--- 3) 제약조건
-CREATE UNIQUE INDEX "IX_Users_Email" ON "Users" ("Email");
-ALTER TABLE "Users" ADD CONSTRAINT "CK_Users_Email_Normalized" CHECK ("Email" = LOWER(BTRIM("Email")));
+-- 3) 제약조건: 대소문자 구분 없는 유일성
+CREATE UNIQUE INDEX "IX_Users_Email" ON "Users" (LOWER("Email"));
+ALTER TABLE "Users" ADD CONSTRAINT "CK_Users_Email_Trimmed" CHECK ("Email" = BTRIM("Email"));
 ```
 
 ### M2. 고아 데이터 정리와 FK
@@ -370,7 +370,7 @@ REHEARSAL_CONNECTION="Host=localhost;Port=5432;Database=postgres;Username=postgr
 
 `migrate()`에 advisory lock이 적용됐으므로(9장) 여러 인스턴스가 동시에 떠도 마이그레이션은 한 번만 적용된다. 다만 [7]에서 새 버전을 1대만 먼저 띄워 검증하는 것은 그대로 권장한다.
 
-**[4] 쓰기 중단 주의**: Render처럼 새 인스턴스가 뜬 뒤 기존 인스턴스를 내리는 무중단 배포에서는 배포 중에도 기존 서버가 요청을 받는다. 점검 공지 후 기존 서비스를 먼저 중지(Suspend)하거나, 최소한 사용자가 없는 시간대(D5)에 진행한다. 기존 코드는 새 스키마에서도 동작한다(가입 시 이미 소문자로 저장하므로 CHECK를 통과함). 단, 대문자가 섞인 이메일을 그대로 입력하는 기존 사용자는 새 코드가 뜰 때까지 로그인이 안 될 수 있다.
+**[4] 쓰기 중단 주의**: Render처럼 새 인스턴스가 뜬 뒤 기존 인스턴스를 내리는 무중단 배포에서는 배포 중에도 기존 서버가 요청을 받는다. 점검 공지 후 기존 서비스를 먼저 중지(Suspend)하거나, 최소한 사용자가 없는 시간대(D5)에 진행한다. 기존 코드는 새 스키마에서도 동작한다(가입 시 trim된 값을 저장하므로 CHECK를 통과하고, 조회도 `LOWER("Email")`로 해서 대소문자 차이로 로그인이 막히지 않음).
 
 ### 7.3 DB 인스턴스 이전 시 추가 확인
 
@@ -394,7 +394,7 @@ REHEARSAL_CONNECTION="Host=localhost;Port=5432;Database=postgres;Username=postgr
 | V4 | 이메일 로그인 | 기존 테스트 계정(대문자 섞인 계정 포함)으로 웹·WinForms 로그인 성공 |
 | V5 | 기존 토큰 | 이관 전에 발급한 토큰으로 `GET /api/mybooks` 200 (키를 유지한 경우) |
 | V6 | Google 로그인 | 기존 연결 계정으로 로그인 시 같은 UserId로 들어옴 (책장 내용 동일) |
-| V7 | 신규 가입 | 인증코드 발송 → 확인 → 가입 → 로그인. 대문자 이메일로 가입해도 소문자로 저장 |
+| V7 | 신규 가입 | 인증코드 발송 → 확인 → 가입 → 로그인. 대문자 섞인 이메일로 가입하면 입력한 대소문자 그대로 저장되고, 소문자로 입력해도 로그인됨 |
 | V8 | 중복 가입 차단 | 이미 있는 이메일을 대소문자만 바꿔 가입 시도 → 거부 |
 | V9 | 데이터 정합성 | C4, C5 재실행 결과 0건 |
 | V10 | 핵심 기능 | 책장 조회, 진행도 저장, 한줄평 작성·조회(현재 페이지 이하), 반응 추가·취소 |
@@ -414,13 +414,13 @@ REHEARSAL_CONNECTION="Host=localhost;Port=5432;Database=postgres;Username=postgr
 
 | No | 변경 | 파일 | 이유 | 상태 |
 | --- | --- | --- | --- | --- |
-| C1 | 로그인 시 입력 이메일을 `normalizeEmail()`로 정규화해서 조회 | `src/auth/Services/AuthService.ts` `login()` | M1 이후 DB는 모두 소문자이므로, 입력도 맞춰야 대문자로 입력한 사용자가 로그인할 수 있다 | 완료 |
+| C1 | 로그인 시 `LOWER("Email") = normalizeEmail(입력)`으로 조회 | `src/auth/Services/AuthService.ts` `login()` | 저장값은 대소문자를 유지하므로 양쪽을 소문자로 맞춰 비교해야 대소문자와 관계없이 로그인할 수 있다 | 완료 |
 | C2 | 가입 시 UNIQUE 위반(23505)을 "이미 가입된 이메일입니다."로 변환. 소셜 로그인은 동시 요청으로 23505가 나면 한 번 다시 조회 | 같은 파일 `register()`, `findOrCreateSocialUser()` | 동시 가입·동시 소셜 로그인 경쟁 시 500 대신 정상 처리 | 완료 |
 | C3 | 새 마이그레이션 파일 추가, `index.ts` 배열에 등록 | `src/Migrations/` | M1~M4 | M1~M3 완료, M4 보류 |
 | C4 | `migrate()`에 advisory lock 추가, `migrate` 실행 스크립트 분리 | `src/Data/AppDbContext.ts`, `src/scripts/migrate.ts`, `package.json` | 9장 | 완료 |
 | C5 | (M4 적용 시) `UserBook` 엔티티, `MyBookDto`, `USER_BOOK_COLUMNS`에 상태 필드 추가 | `src/Data`, `src/books` | 1.2.1.4 연동 | 보류 (D1) |
 | C6 | (M5 적용 시) `OAuthStateStore`를 DB 구현으로 교체 | `src/auth/Services/OAuthStateStore.ts` | 다중 인스턴스 | 보류 (D4) |
-| C7 | 이메일 조회를 `LOWER("Email") = $1` → `"Email" = $1`로 변경 | `AuthService.ts`, `EmailVerificationService.ts` | `LOWER()`로 감싸면 `IX_Users_Email`을 쓰지 못해 전체 스캔이 된다. M1 이후 저장값은 항상 정규화돼 있으므로 그대로 비교한다 | 완료 |
+| C7 | 이메일 조회를 모두 `LOWER("Email") = $1`로 통일하고, 가입·소셜 가입 시 입력한 대소문자 그대로(trim만) 저장 | `AuthService.ts`, `EmailVerificationService.ts` | `IX_Users_Email`이 `LOWER("Email")` 식 인덱스라서 같은 식으로 비교하면 인덱스를 사용한다 | 완료 |
 | C8 | `Jwt:Key`가 없을 때 하드코딩된 기본 키로 서명하던 대체 동작 제거 | `AuthService.ts` `buildAuthResponse()` | 새 환경에 키 등록을 빠뜨렸을 때 공개된 키로 토큰이 발급되지 않게 한다 | 완료 |
 | C9 | 사전 점검 스크립트 (`npm run migrate:check`) | `src/scripts/migrationPreflight.ts` | 7.1 | 완료 |
 
