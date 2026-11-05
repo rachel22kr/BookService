@@ -98,6 +98,14 @@ interface MyBookDto {
   addedAt: string;
 }
 
+// 읽고 싶은 책 (책 좋아요)
+interface LikedBookDto {
+  bookId: number; title: string; author: string; totalPages: number;
+  cover: string | null; publisher: string | null; isbn13: string | null;
+  likedAt: string;
+  inShelf: boolean;   // 내 책장에도 담겨 있는지
+}
+
 // 한줄평
 type ReactionType = "like" | "empathy";   // 좋아요 / 공감
 interface ReviewDto {
@@ -237,6 +245,25 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 - 해당 책 정보를 찾을 수 없습니다. (알라딘·카카오 모두 없음)
 - 위시리스트에 없는 책입니다.
 - 페이지는 0 이상이어야 합니다. / 페이지는 총 페이지 수(N)를 넘을 수 없습니다.
+
+### 4.3 읽고 싶은 책 (책 좋아요)
+
+모두 인증 필요.
+
+| Method | Path | 요청 | 응답 |
+| --- | --- | --- | --- |
+| GET | `/api/likes` | - | `200 LikedBookDto[]` (좋아요한 최신순) |
+| POST | `/api/likes` | `{ isbn13 }` | `200 LikedBookDto` |
+| DELETE | `/api/likes/{bookId}` | - | `204` |
+
+규칙
+- 책장(`/api/mybooks`, 최대 3권)과 **별개의 목록**이며 개수 제한이 없다. 같은 책을 책장과 읽고 싶은 책에 동시에 둘 수 있다.
+- 좋아요는 검색 결과에서 누르므로 `isbn13`으로 요청한다. DB에 없는 책은 책장 추가와 같은 방식(알라딘 → 카카오)으로 `Books`에 저장한다.
+- 반복해도 결과가 같다: 이미 좋아요한 책에 POST하면 기존 항목을, 좋아요하지 않은 책에 DELETE하면 그대로 `204`를 돌려준다.
+
+주요 오류
+- `400` ISBN13이 필요합니다. / 해당 책 정보를 찾을 수 없습니다.
+- 알라딘 장애(502/504)나 키 미설정(400)은 책장 추가와 동일하게 그대로 돌려준다.
 
 ## 5. 한줄평 API
 

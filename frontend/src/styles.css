@@ -398,3 +398,15 @@ button { border-radius: 6px; }
   .book-information dl { grid-template-columns: 1fr; }
   .account-name { max-width: 64px; }
 }
+
+/* 읽고 싶은 책(책 좋아요) */
+.book-card { position: relative; }
+.like-toggle { width: 32px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 999px; background: var(--panel);
+  color: #9a9a9a; font-size: 17px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.like-toggle:hover:not(:disabled) { border-color: #e0a8a0; color: #d0574a; }
+.like-toggle.liked { color: #d0574a; border-color: #f3d6d2; background: #fdf1ef; }
+.search-like { position: absolute; top: 10px; right: 10px; }
+.search-page .book-card .book-info { padding-right: 32px; }
+.liked-section { margin-top: 32px; }
+.liked-actions { display: flex; align-items: center; gap: 8px; }
+.liked-actions .btn-secondary { flex: 1; min-width: 0; }
