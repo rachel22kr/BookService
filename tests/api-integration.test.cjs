@@ -36,8 +36,8 @@ test('frontend to Express HTTP contracts (service doubles; not a real DB integra
   let saved = null;
   const ids = [];
   const bookService = {
-    searchAladin: async keyword => keyword === 'empty' ? [] : [providerBook],
-    lookupAladin: async isbn => isbn === providerBook.isbn13 ? { ...providerBook, totalPages: 100 } : null,
+    searchKakao: async keyword => keyword === 'empty' ? [] : [providerBook],
+    lookupByIsbn: async isbn => isbn === providerBook.isbn13 ? { ...providerBook, totalPages: 100 } : null,
     getBookList: async () => [],
   };
   const myBooks = {
@@ -53,7 +53,7 @@ test('frontend to Express HTTP contracts (service doubles; not a real DB integra
   const review = { id: 10, bookId: 7, writerId: 1, page: 20, content: 'Fixture review', createdAt: new Date().toISOString() };
   const reviews = {
     createReview: async (id, dto) => { ids.push(id); assert.deepEqual(dto, { bookId: 7, page: 20, content: review.content }); return review; },
-    getNearbyReviews: async (query, take) => { assert.equal(query.currentPage, 20); assert.equal(take, 5); return [review]; },
+    getNearbyReviews: async (id, query, take) => { ids.push(id); assert.equal(query.currentPage, 20); assert.equal(take, 5); return [review]; },
     getMyReviews: async id => { ids.push(id); return [{ ...review, bookTitle: providerBook.title, cover: '' }]; },
   };
   const mailCalls = [];
@@ -114,7 +114,7 @@ test('frontend to Express HTTP contracts (service doubles; not a real DB integra
         return { rows: sql.includes('COUNT(*)') ? [{ count: 0 }] : [] };
       } };
       for (const returnedIsbn of ['9780000000002', '']) {
-        const service = new MyBookService(fixtureDb, { lookupAladin: async () => ({ ...providerBook, isbn13: returnedIsbn }) });
+        const service = new MyBookService(fixtureDb, { lookupByIsbn: async () => ({ ...providerBook, isbn13: returnedIsbn }) });
         await assert.rejects(service.addBook(1, { isbn13: providerBook.isbn13 }), { message: '조회한 도서의 ISBN이 요청과 일치하지 않습니다.' });
       }
       assert.ok(statements.every(sql => !/INSERT|UPDATE|DELETE/.test(sql)));
