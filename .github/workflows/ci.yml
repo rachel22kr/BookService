@@ -1,0 +1,83 @@
+# PR과 main 푸시마다 빌드·테스트·마이그레이션을 검사 (WBS 1.3.2.1)
+# 배포(CD)는 배포 대상이 정해진 뒤 별도 워크플로로 추가
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: 백엔드 타입 검사 · 빌드 · 마이그레이션
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: sync
+          POSTGRES_PASSWORD: sync
+          POSTGRES_DB: memo_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U sync -d memo_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      # 빈 DB에 서버를 띄워 마이그레이션 전체가 적용되고 응답하는지 확인
+      - name: 마이그레이션 · 기동 확인
+        env:
+          ConnectionStrings__DefaultConnection: Host=localhost;Port=5432;Database=memo_ci;Username=sync;Password=sync
+          Jwt__Key: ci-only-jwt-key-not-secret-0123456789abcdef
+          PORT: "8080"
+        run: |
+          node dist/Program.js > server.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf -o /dev/null http://localhost:8080/swagger/v1/swagger.json && break
+            sleep 1
+          done
+          cat server.log
+          curl -sf -o /dev/null http://localhost:8080/swagger/v1/swagger.json
+          # 인증 없는 요청은 401이어야 함
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/mybooks)" = "401"
+          applied=$(grep -c "Applying migration" server.log)
+          echo "적용된 마이그레이션: $applied"
+          test "$applied" -gt 0
+
+  frontend:
+    name: 프론트 테스트 · 빌드
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm --prefix frontend ci
+      - run: npm --prefix frontend test
+      - run: npm --prefix frontend run build
+
+  docker:
+    name: Docker 이미지 빌드
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
