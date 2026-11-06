@@ -95,7 +95,16 @@ interface MyBookDto {
   totalPages: number;            // 0이면 페이지 수 모름
   cover: string | null; publisher: string | null; isbn13: string | null;
   currentPage: number;           // 0부터 시작
+  status: "NotStarted" | "Reading" | "Completed"; // 페이지로 계산한 독서 상태 (저장 안 함)
   addedAt: string;
+}
+
+// 읽고 싶은 책 (책 좋아요)
+interface LikedBookDto {
+  bookId: number; title: string; author: string; totalPages: number;
+  cover: string | null; publisher: string | null; isbn13: string | null;
+  likedAt: string;
+  inShelf: boolean;   // 내 책장에도 담겨 있는지
 }
 
 // 한줄평
@@ -229,6 +238,7 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 - 책장은 사용자당 **최대 3권**.
 - 책장 추가 시 DB에 없는 책이면 카카오(제목·저자·표지)와 국립중앙도서관(페이지 수·장르)을 함께 조회해 `Books`에 저장한다 (ISBN13 기준 중복 제거). 국립중앙도서관이 실패하거나 키가 없으면 `totalPages=0`, 장르 없이 저장하고 나중에 보정 스크립트로 채운다 (7.1). 카카오 장애는 그대로 502/504.
 - `currentPage`는 0 이상, `totalPages`가 0보다 크면 그 이하.
+- `status`는 응답마다 계산한다: `currentPage`가 0이면 `NotStarted`(읽기 전), `totalPages`가 0보다 크고 `currentPage >= totalPages`면 `Completed`(완독), 그 외는 `Reading`(읽는 중). 페이지 수를 모르는 책(`totalPages` 0)은 완독으로 판정하지 않는다.
 
 주요 오류 (모두 `400 { message }`)
 - 책장에는 최대 3권까지 담을 수 있습니다.
@@ -236,6 +246,25 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 - 해당 책 정보를 찾을 수 없습니다. (카카오·국립중앙도서관 모두 없음)
 - 위시리스트에 없는 책입니다.
 - 페이지는 0 이상이어야 합니다. / 페이지는 총 페이지 수(N)를 넘을 수 없습니다.
+
+### 4.3 읽고 싶은 책 (책 좋아요)
+
+모두 인증 필요.
+
+| Method | Path | 요청 | 응답 |
+| --- | --- | --- | --- |
+| GET | `/api/likes` | - | `200 LikedBookDto[]` (좋아요한 최신순) |
+| POST | `/api/likes` | `{ isbn13 }` | `200 LikedBookDto` |
+| DELETE | `/api/likes/{bookId}` | - | `204` |
+
+규칙
+- 책장(`/api/mybooks`, 최대 3권)과 **별개의 목록**이며 개수 제한이 없다. 같은 책을 책장과 읽고 싶은 책에 동시에 둘 수 있다.
+- 좋아요는 검색 결과에서 누르므로 `isbn13`으로 요청한다. DB에 없는 책은 책장 추가와 같은 방식(알라딘 → 카카오)으로 `Books`에 저장한다.
+- 반복해도 결과가 같다: 이미 좋아요한 책에 POST하면 기존 항목을, 좋아요하지 않은 책에 DELETE하면 그대로 `204`를 돌려준다.
+
+주요 오류
+- `400` ISBN13이 필요합니다. / 해당 책 정보를 찾을 수 없습니다.
+- 알라딘 장애(502/504)나 키 미설정(400)은 책장 추가와 동일하게 그대로 돌려준다.
 
 ## 5. 한줄평 API
 
@@ -433,7 +462,7 @@ interface RecommendationDto {
 | 1 | ~~WBS는 카카오 기준인데 구현은 알라딘~~ → 검색은 카카오, 페이지 수·장르는 국립중앙도서관으로 전환 (6장, 알라딘 종료). 서지정보에 쪽수가 없는 책은 `totalPages=0`이라 진행률 상한 검증이 빠짐 | 1.2.2.1, 1.2.2.2 |
 | 2 | ~~외부 API 호출에 타임아웃·재시도가 없음, 실패 시 400~~ → 타임아웃·재시도 및 502/504 분리 반영 (6.5) | 1.2.2.2 |
 | 3 | "찾을 수 없음"(`위시리스트에 없는 책입니다`)과 "중복"(`이미 등록된 책`)이 모두 `400` → `404`/`409` 분리 제안. 프론트는 `message`만 쓰므로 영향 적음 | 1.2.1.3 |
-| 4 | 프론트 `api.js`에 이메일 인증(`send-code`, `verify`)과 Google 로그인 호출이 없음. 현재 화면으로는 회원가입 불가 | 1.2.1.1, 1.1.2.5 |
+| 4 | 이메일 인증(`send-code`, `verify`)과 Google 리디렉트·코드 교환을 프론트에 연결함. 실제 메일 발송·Google 계정 로그인·DB 저장은 환경 설정 후 검증 필요. [2026-11-03 연동 점검](integration-check-2026-11-03.md) 참고 | 1.2.1.1, 1.1.2.5 |
 | 5 | 독서 상태(읽는 중/완독 등) 필드와 API가 없음 | 1.2.1.3, 1.2.1.4 |
 | 6 | 반응 카운트는 응답으로 바로 갱신되지만, 다른 사용자가 누른 반응은 목록을 다시 불러와야 보인다. 화면에 푸시가 필요하면 SSE 추가 검토 | 1.2.4.1, 1.2.4.2 |
 | 7 | 한줄평 조회 API는 요청한 `currentPage`를 그대로 믿음 (내 책장·진행도와 대조하지 않음). 반응 API도 같은 기준으로, 볼 수 있는 한줄평인지 따로 검사하지 않음 | 1.2.4.1 |

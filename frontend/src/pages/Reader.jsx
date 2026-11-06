@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Cover, Empty, Loading, Field, Heading, Review } from '../components/UI.jsx';
 import { useResource } from '../useResource.js';
-import { progressOf } from '../readingProgress.js';
+import { progressOf, statusOf, READING_STATUS_LABELS } from '../readingProgress.js';
 
 export default function Reader({ api, book, setBook, refresh, notify, back }) {
   const [currentPage, setCurrentPage] = useState(String(book.currentPage));
@@ -11,6 +11,7 @@ export default function Reader({ api, book, setBook, refresh, notify, back }) {
   const [revision, setRevision] = useState(0);
   const reviews = useResource(signal => api.nearby(book, signal), [api, book.bookId, book.currentPage, revision]);
   const progress = progressOf(book);
+  const status = statusOf(book);
   async function saveProgress(event) {
     event.preventDefault();
     const value = Number(currentPage);
@@ -45,6 +46,7 @@ export default function Reader({ api, book, setBook, refresh, notify, back }) {
       <Cover className="reader-cover" src={book.cover} title={book.title} />
       <div className="reader-summary"><div className="reader-title">{book.title}</div><div className="reader-author">{book.author}</div>
       {book.publisher && <div className="reader-publisher">{book.publisher}</div>}
+      {status && <span className={`status-badge status-${status}`}>{READING_STATUS_LABELS[status]}</span>}
       <div className="reader-progress-label"><span>{progress.current ?? '?'} / {progress.total ?? '?'} 페이지</span><span>{progress.percent !== null ? `${progress.percent}%` : '계산 불가'}</span></div>
       {progress.percent !== null ? <div className="progress" role="progressbar" aria-label={`${book.title} 독서 진행률`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent}><div className="progress-bar" style={{ width: `${progress.percent}%` }} /></div> : <p className="shelf-note">진행률 계산 불가 · 페이지 정보 없음</p>}
       <form className="page-control" onSubmit={saveProgress}><label htmlFor="current-page">현재 읽고 있는 페이지</label>

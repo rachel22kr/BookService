@@ -17,6 +17,7 @@ const VERIFIED_TTL_MS = 30 * 60 * 1000; // 인증 후 이 시간 안에 가입�
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+// 이메일 비교용 키 (trim + 소문자). Users.Email은 입력한 대소문자 그대로 저장하고 LOWER("Email")과 비교함
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }

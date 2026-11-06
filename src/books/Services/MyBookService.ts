@@ -6,6 +6,8 @@ import { isNullOrWhiteSpace } from "../../Common/Validators/InputValidator";
 import { AddMyBookDto } from "../Dtos/AddMyBookDto";
 import { MyBookDto } from "../Dtos/MyBookDto";
 import { UpdatePageDto } from "../Dtos/UpdatePageDto";
+import { readingStatusOf } from "../ReadingStatus";
+import { findOrCreateBookByIsbn } from "./BookCatalog";
 import { IBookService } from "./IBookService";
 import { IMyBookService } from "./IMyBookService";
 
@@ -28,23 +30,7 @@ export class MyBookService implements IMyBookService {
     const isbn = dto.isbn13.trim();
 
     // 1. Book upsert (ISBN13 기준 dedup)
-    let book: Book | undefined = (
-      await this.db.query<Book>(`SELECT ${BOOK_COLUMNS} FROM "Books" WHERE "Isbn13" = $1 LIMIT 1`, [isbn])
-    ).rows[0];
-    if (!book) {
-      const found = await this.bookService.lookupByIsbn(isbn);
-      if (!found) throw new InvalidOperationError("해당 책 정보를 찾을 수 없습니다.");
-
-      book = (
-        await this.db.query<Book>(
-          `INSERT INTO "Books" ("Title", "Author", "TotalPages", "Isbn13", "Publisher", "Cover", "Category", "Genre", "CreatedAt")
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-           RETURNING ${BOOK_COLUMNS}`,
-          [found.title, found.author, found.totalPages, found.isbn13, found.publisher, found.cover,
-           found.category || null, found.genre || null, new Date()]
-        )
-      ).rows[0];
-    }
+    const book = await findOrCreateBookByIsbn(this.db, this.bookService, isbn);
 
     // 2. 이미 위시리스트에 있는지 체크
     const exists = await this.db.query(
@@ -68,7 +54,7 @@ export class MyBookService implements IMyBookService {
   }
 
   async getMyBooks(userId: number): Promise<MyBookDto[]> {
-    const result = await this.db.query<MyBookDto>(
+    const result = await this.db.query<Omit<MyBookDto, "status">>(
       `SELECT b."Id" AS "bookId", b."Title" AS title, b."Author" AS author,
               b."TotalPages" AS "totalPages", b."Cover" AS cover, b."Publisher" AS publisher,
               b."Isbn13" AS isbn13, ub."CurrentPage" AS "currentPage", ub."AddedAt" AS "addedAt"
@@ -78,7 +64,7 @@ export class MyBookService implements IMyBookService {
        ORDER BY ub."AddedAt" DESC`,
       [userId]
     );
-    return result.rows;
+    return result.rows.map(row => ({ ...row, status: readingStatusOf(row.currentPage, row.totalPages) }));
   }
 
   async removeBook(userId: number, bookId: number): Promise<void> {
@@ -132,6 +118,7 @@ function toDto(book: Book, userBook: UserBook): MyBookDto {
     publisher: book.publisher,
     isbn13: book.isbn13,
     currentPage: userBook.currentPage,
+    status: readingStatusOf(userBook.currentPage, book.totalPages),
     addedAt: userBook.addedAt,
   };
 }

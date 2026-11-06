@@ -75,6 +75,19 @@ export const swaggerDocument = {
         responses: ok(ref("MyBookDto")),
       },
     },
+    "/api/likes": {
+      get: { tags: ["Like"], description: "읽고 싶은 책 목록 (좋아요한 최신순)", responses: ok(arrayOf("LikedBookDto")) },
+      post: {
+        tags: ["Like"], description: "읽고 싶은 책 추가 (이미 좋아요했으면 그대로)",
+        requestBody: json(ref("LikeBookDto")), responses: ok(ref("LikedBookDto")),
+      },
+    },
+    "/api/likes/{bookId}": {
+      delete: {
+        tags: ["Like"], description: "좋아요 취소 (누르지 않았으면 그대로)",
+        parameters: [bookIdPath], responses: { 204: { description: "No Content" } },
+      },
+    },
     "/api/Review": {
       post: { tags: ["Review"], requestBody: json(ref("CreateReviewDto")), responses: ok(ref("ReviewDto")) },
     },
@@ -137,7 +150,16 @@ export const swaggerDocument = {
         type: "object",
         properties: {
           bookId: int, title: str, author: str, totalPages: int, cover: strNull,
-          publisher: strNull, isbn13: strNull, currentPage: int, addedAt: date,
+          publisher: strNull, isbn13: strNull, currentPage: int,
+          status: { type: "string", enum: ["NotStarted", "Reading", "Completed"] }, addedAt: date,
+        },
+      },
+      LikeBookDto: { type: "object", properties: { isbn13: str } },
+      LikedBookDto: {
+        type: "object",
+        properties: {
+          bookId: int, title: str, author: str, totalPages: int, cover: strNull,
+          publisher: strNull, isbn13: strNull, likedAt: date, inShelf: { type: "boolean" },
         },
       },
       CreateReviewDto: { type: "object", properties: { bookId: int, page: int, content: str } },

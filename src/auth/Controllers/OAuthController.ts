@@ -19,7 +19,10 @@ const COOKIE_PATH = "/api/auth/oauth";
 function readCookie(req: Request, name: string): string | undefined {
   for (const part of (req.headers.cookie ?? "").split(";")) {
     const idx = part.indexOf("=");
-    if (idx >= 0 && part.slice(0, idx).trim() === name) return decodeURIComponent(part.slice(idx + 1).trim());
+    if (idx >= 0 && part.slice(0, idx).trim() === name) {
+      try { return decodeURIComponent(part.slice(idx + 1).trim()); }
+      catch { return undefined; }
+    }
   }
   return undefined;
 }

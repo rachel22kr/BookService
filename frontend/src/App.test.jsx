@@ -29,7 +29,10 @@ beforeEach(() => {
     const method = options.method || 'GET';
     const reply = (data, status = 200) => new Response(data === null ? null : JSON.stringify(data), { status });
     if (path === '/api/auth/login' || path === '/api/auth/register') return reply({ accessToken: 'test-token', user });
+    if (path === '/api/auth/email/send-code') return reply({ message: '인증코드를 발송했습니다.', expiresInSeconds: 600 });
+    if (path === '/api/auth/email/verify') return reply({ message: '이메일 인증이 완료되었습니다.' });
     if (path === '/api/mybooks' && method === 'GET') return failShelf ? reply(null, 401) : reply(shelf);
+    if (path === '/api/likes' && method === 'GET') return reply([]);
     if (path.startsWith('/api/library/search')) {
       if (delaySearch) return delaySearch;
       return reply([{ title: '검색 도서', author: '검색 작가', isbn13: '9780000000000' }]);
@@ -52,6 +55,40 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('React migration', () => {
+  it('fetches current ownership on search reentry and a full app remount', async () => {
+    session(); const actor = userEvent.setup();
+    const view = render(<App />);
+    await screen.findByText(book.title);
+    await actor.click(screen.getByRole('button', { name: '책 검색' }));
+    await actor.type(screen.getByRole('textbox', { name: '책 제목' }), '검색{Enter}');
+    expect((await screen.findByRole('button', { name: '+ 내 책장에 추가' })).disabled).toBe(false);
+    await actor.click(screen.getByRole('button', { name: '내 책장', exact: true }));
+    await screen.findByText(book.title);
+    // Simulate a completed addition elsewhere while the search screen is absent.
+    shelf = [{ ...current, isbn13: '9780000000000' }];
+    await actor.click(screen.getByRole('button', { name: '책 검색' }));
+    await actor.type(screen.getByRole('textbox', { name: '책 제목' }), '검색{Enter}');
+    expect((await screen.findByRole('button', { name: '✓ 내 책장에 있음' })).disabled).toBe(true);
+    view.unmount();
+    render(<App />);
+    await screen.findByText(book.title);
+    await actor.click(screen.getByRole('button', { name: '책 검색' }));
+    await actor.type(screen.getByRole('textbox', { name: '책 제목' }), '검색{Enter}');
+    expect((await screen.findByRole('button', { name: '✓ 내 책장에 있음' })).disabled).toBe(true);
+    expect(calls.filter(call => call.path === '/api/mybooks' && !call.options.method)).toHaveLength(6);
+    expect(calls.some(call => call.options.method === 'POST')).toBe(false);
+  });
+
+  it('keeps the existing session expiry handling for the search ownership request', async () => {
+    session(); const actor = userEvent.setup(); render(<App />);
+    await screen.findByText(book.title);
+    failShelf = true;
+    await actor.click(screen.getByRole('button', { name: '책 검색' }));
+    await screen.findByLabelText('이메일');
+    expect(localStorage.getItem('token')).toBeNull();
+    expect(screen.getByText('로그인이 만료되었습니다. 다시 로그인해주세요.')).toBeTruthy();
+  });
+
   it('validates signup, stores the existing auth contract, restores login, and logs out', async () => {
     const actor = userEvent.setup();
     const view = render(<App />);
@@ -66,9 +103,18 @@ describe('React migration', () => {
     await actor.clear(screen.getByLabelText('비밀번호 확인'));
     await actor.type(screen.getByLabelText('비밀번호 확인'), 'password');
     await actor.click(screen.getByRole('button', { name: '가입하기' }));
+    expect(screen.getByRole('alert').textContent).toContain('이메일 인증');
+    expect(calls).toHaveLength(0);
+    await actor.click(screen.getByRole('button', { name: '인증코드 받기' }));
+    await actor.type(await screen.findByLabelText('인증코드'), '123456');
+    await actor.click(screen.getByRole('button', { name: '인증코드 확인' }));
+    await screen.findByText('이메일 인증이 완료되었습니다.');
+    await actor.click(screen.getByRole('button', { name: '가입하기' }));
     await screen.findByText(book.title);
     expect(localStorage.getItem('token')).toBe('test-token');
-    expect(calls[0].body).toEqual({ name: '독자', email: user.email, password: 'password', passwordConfirm: 'password' });
+    expect(calls.find(call => call.path === '/api/auth/email/send-code').body).toEqual({ email: user.email });
+    expect(calls.find(call => call.path === '/api/auth/email/verify').body).toEqual({ email: user.email, code: '123456' });
+    expect(calls.find(call => call.path === '/api/auth/register').body).toEqual({ name: '독자', email: user.email, password: 'password', passwordConfirm: 'password' });
     view.unmount(); render(<App />);
     await screen.findByText(book.title);
     expect(calls.find(call => call.path === '/api/mybooks').options.headers.Authorization).toBe('Bearer test-token');

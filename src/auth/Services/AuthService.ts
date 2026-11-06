@@ -16,6 +16,11 @@ import { IAuthService } from "./IAuthService";
 import { EmailVerificationService, normalizeEmail } from "./EmailVerificationService";
 import { SocialProfile } from "./GoogleOAuthService";
 
+// PostgreSQL unique_violation. Users.Email(IX_Users_Email), UserLogins(Provider, ProviderUserId) 충돌
+function isUniqueViolation(err: unknown): boolean {
+  return !!err && typeof err === "object" && (err as { code?: string }).code === "23505";
+}
+
 export class AuthService implements IAuthService {
   constructor(
     private readonly db: AppDbContext,
@@ -29,6 +34,7 @@ export class AuthService implements IAuthService {
 
     const email = normalizeEmail(dto.email);
 
+    // 이메일은 입력한 대소문자 그대로 저장하고, 비교만 대소문자 구분 없이 함 (IX_Users_Email = LOWER("Email"))
     const existing = await this.db.query(`SELECT 1 FROM "Users" WHERE LOWER("Email") = $1 LIMIT 1`, [email]);
     if ((existing.rowCount ?? 0) > 0)
       throw new InvalidOperationError("이미 가입된 이메일입니다.");
@@ -36,13 +42,20 @@ export class AuthService implements IAuthService {
     if (!(await this.emailVerification.isVerified(email)))
       throw new BadHttpRequestError("이메일 인증이 필요합니다. 인증코드를 받아 인증을 완료해주세요.");
 
-    const result = await this.db.query<User>(
-      `INSERT INTO "Users" ("Name", "Email", "PasswordHash", "EmailVerified", "CreatedAt")
-       VALUES ($1, $2, $3, TRUE, $4)
-       RETURNING ${USER_COLUMNS}`,
-      [dto.name, email, bcrypt.hashSync(dto.password, 10), new Date()]
-    );
-    const user = result.rows[0];
+    let user: User;
+    try {
+      const result = await this.db.query<User>(
+        `INSERT INTO "Users" ("Name", "Email", "PasswordHash", "EmailVerified", "CreatedAt")
+         VALUES ($1, $2, $3, TRUE, $4)
+         RETURNING ${USER_COLUMNS}`,
+        [dto.name, dto.email.trim(), bcrypt.hashSync(dto.password, 10), new Date()]
+      );
+      user = result.rows[0];
+    } catch (err) {
+      // 위 중복 검사와 INSERT 사이에 같은 이메일로 동시 가입된 경우 (IX_Users_Email)
+      if (isUniqueViolation(err)) throw new InvalidOperationError("이미 가입된 이메일입니다.");
+      throw err;
+    }
     await this.emailVerification.consume(email);
 
     return this.buildAuthResponse(user);
@@ -50,8 +63,8 @@ export class AuthService implements IAuthService {
 
   async login(dto: LoginDto): Promise<AuthResponse> {
     const result = await this.db.query<User>(
-      `SELECT ${USER_COLUMNS} FROM "Users" WHERE "Email" = $1 LIMIT 1`,
-      [dto.email]
+      `SELECT ${USER_COLUMNS} FROM "Users" WHERE LOWER("Email") = $1 LIMIT 1`,
+      [normalizeEmail(dto.email)]
     );
     const user = result.rows[0];
 
@@ -63,7 +76,7 @@ export class AuthService implements IAuthService {
   }
 
   // 소셜 로그인: 연결된 계정 → 같은 이메일 계정에 연결 → 신규 가입 순서
-  async findOrCreateSocialUser(profile: SocialProfile): Promise<number> {
+  async findOrCreateSocialUser(profile: SocialProfile, retried = false): Promise<number> {
     const linked = await this.db.query<{ userId: number }>(
       `SELECT "UserId" AS "userId" FROM "UserLogins" WHERE "Provider" = $1 AND "ProviderUserId" = $2 LIMIT 1`,
       [profile.provider, profile.providerUserId]
@@ -76,10 +89,11 @@ export class AuthService implements IAuthService {
 
     const email = normalizeEmail(profile.email);
     const client = await this.db.connect();
+    let released = false;
     try {
       await client.query("BEGIN");
       const existing = await client.query<{ id: number }>(
-        `SELECT "Id" AS id FROM "Users" WHERE LOWER("Email") = $1 ORDER BY "Id" LIMIT 1 FOR UPDATE`,
+        `SELECT "Id" AS id FROM "Users" WHERE LOWER("Email") = $1 LIMIT 1 FOR UPDATE`,
         [email]
       );
       let userId = existing.rows[0]?.id;
@@ -87,7 +101,7 @@ export class AuthService implements IAuthService {
         const created = await client.query<{ id: number }>(
           `INSERT INTO "Users" ("Name", "Email", "PasswordHash", "EmailVerified", "CreatedAt")
            VALUES ($1, $2, NULL, TRUE, $3) RETURNING "Id" AS id`,
-          [profile.name, email, new Date()]
+          [profile.name, profile.email.trim(), new Date()]
         );
         userId = created.rows[0].id;
       } else {
@@ -101,9 +115,15 @@ export class AuthService implements IAuthService {
       return userId;
     } catch (err) {
       await client.query("ROLLBACK");
+      // 같은 계정으로 동시에 로그인해 다른 요청이 먼저 사용자/연결을 만든 경우: 한 번만 다시 조회
+      if (isUniqueViolation(err) && !retried) {
+        client.release();
+        released = true;
+        return this.findOrCreateSocialUser(profile, true);
+      }
       throw err;
     } finally {
-      client.release();
+      if (!released) client.release();
     }
   }
 
@@ -115,7 +135,10 @@ export class AuthService implements IAuthService {
   }
 
   private buildAuthResponse(user: User): AuthResponse {
-    const key = asciiBytes(this.config.get("Jwt:Key") ?? "default_secret_key_32_chars_long_!!");
+    // 기본 키로 대신 서명하지 않음. 이관 시 새 환경에 Jwt__Key 누락 → 바로 드러나게 함 (Program.ts에서도 시작 시 검사)
+    const jwtKey = this.config.get("Jwt:Key");
+    if (!jwtKey) throw new Error("Jwt__Key 환경변수가 설정되지 않았습니다.");
+    const key = asciiBytes(jwtKey);
 
     const accessToken = jwt.sign({ sub: String(user.id), email: user.email }, key, {
       algorithm: "HS256",

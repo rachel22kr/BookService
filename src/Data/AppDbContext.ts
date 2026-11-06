@@ -95,11 +95,20 @@ export function createDbContext(connectionString: string): AppDbContext {
   return new Pool(parseConnectionString(connectionString));
 }
 
+// 마이그레이션 동시 실행 방지용 advisory lock 키 (이 앱 전용 고정 상수)
+const MIGRATION_LOCK_KEY = 20261105;
+
 // db.Database.Migrate() 대체
 // __EFMigrationsHistory 테이블을 그대로 사용하므로 기존 EF로 만든 DB와 호환됨
+// 여러 인스턴스가 동시에 시작해도 advisory lock으로 한 곳만 적용하고, 나머지는 기다렸다가
+// 적용 이력을 다시 읽어 이미 적용된 것은 건너뜀 (docs/db-auth-migration.md 9장)
 export async function migrate(db: AppDbContext): Promise<void> {
   const client = await db.connect();
+  let locked = false;
   try {
+    await client.query(`SELECT pg_advisory_lock($1)`, [MIGRATION_LOCK_KEY]);
+    locked = true;
+
     await client.query(`
       CREATE TABLE IF NOT EXISTS "__EFMigrationsHistory" (
         "MigrationId" character varying(150) NOT NULL,
@@ -128,10 +137,19 @@ export async function migrate(db: AppDbContext): Promise<void> {
         await client.query("COMMIT");
       } catch (err) {
         await client.query("ROLLBACK");
-        throw err;
+        throw new Error(`Migration '${migration.id}' failed: ${err instanceof Error ? err.message : String(err)}`, {
+          cause: err,
+        });
       }
     }
   } finally {
+    if (locked) {
+      try {
+        await client.query(`SELECT pg_advisory_unlock($1)`, [MIGRATION_LOCK_KEY]);
+      } catch {
+        // 연결이 끊긴 경우 세션 종료와 함께 잠금도 풀림
+      }
+    }
     client.release();
   }
 }
