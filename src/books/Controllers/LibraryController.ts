@@ -36,16 +36,16 @@ export function LibraryController(bookService: IBookService): Router {
     }
   }));
 
-  // 알라딘 단건 조회 (ISBN13으로 페이지 수까지 받아옴)
+  // ISBN13 단건 조회 (카카오 + 국립중앙도서관 페이지 수·장르)
   router.get("/lookup", action(async (req, res) => {
     const { isbn } = bindQuery<{ isbn: string }>(req, { isbn: "string" }, { isbn: "" });
     if (isNullOrWhiteSpace(isbn))
       return res.status(400).json({ message: "ISBN을 입력해주세요." });
 
     try {
-      const result = await bookService.lookupAladin(isbn);
+      const result = await bookService.lookupByIsbn(isbn.trim());
       if (result === null)
-        return res.status(404).json({ message: "알라딘에서 해당 책을 찾을 수 없습니다." });
+        return res.status(404).json({ message: "해당 책 정보를 찾을 수 없습니다." });
       return res.status(200).json(result);
     } catch (ex) {
       if (ex instanceof ExternalServiceError)

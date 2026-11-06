@@ -1,13 +1,14 @@
 import { AppDbContext } from "../../Data/AppDbContext";
 import { IConfiguration } from "../../Common/Configuration";
-import { InvalidOperationError } from "../../Common/Http/Errors";
+import { ExternalServiceError, InvalidOperationError } from "../../Common/Http/Errors";
 import { fetchJsonWithRetry } from "../../Common/Http/ExternalHttp";
 import { InputValidator, isNullOrWhiteSpace } from "../../Common/Validators/InputValidator";
-import { AladinSearchResponse } from "../Dtos/Aladin/AladinSearchResponse";
 import { KakaoBookDocument, KakaoBookResponse } from "../Dtos/Kakao/KakaoBookResponse";
 import { BookDto } from "../Dtos/BookDto";
 import { BookQueryDto } from "../Dtos/BookQueryDto";
 import { BookSearchResultDto } from "../Dtos/BookSearchResultDto";
+import { SeojiDoc, SeojiResponse } from "../Dtos/Seoji/SeojiResponse";
+import { genreFromKdc, parsePageCount } from "../Genre";
 import { IBookService } from "./IBookService";
 
 // C# Uri.EscapeDataString과 동일 (RFC 3986 unreserved 외 모두 인코딩)
@@ -18,8 +19,8 @@ function escapeDataString(value: string): string {
   );
 }
 
-const ALADIN = "알라딘 도서 검색";
 const KAKAO = "카카오 도서 검색";
+const SEOJI = "국립중앙도서관 서지정보";
 
 // ISBN-10 → ISBN-13 (978 접두 + 체크 숫자 재계산)
 function toIsbn13(isbn10: string): string {
@@ -47,15 +48,25 @@ function fromKakao(doc: KakaoBookDocument): BookSearchResultDto {
     isbn13: pickIsbn13(doc.isbn),
     cover: doc.thumbnail ?? "",
     category: "",
+    genre: "",
   };
 }
 
-// 알라딘은 키 오류 등을 HTTP 200 + { errorCode, errorMessage } 로 돌려줌
-// 기존처럼 결과 없음으로 처리하되, 원인을 알 수 있게 로그만 남김
-function logAladinError(data: AladinSearchResponse | null): void {
-  if (data?.errorCode !== undefined)
-    console.warn(`[${ALADIN}] errorCode=${data.errorCode} ${data.errorMessage ?? ""}`);
+// 국립중앙도서관 서지정보 → 우리 DTO (페이지 수·KDC 분류 제공)
+function fromSeoji(doc: SeojiDoc): BookSearchResultDto {
+  const kdc = (doc.KDC ?? "").trim();
+  return {
+    title: doc.TITLE ?? "",
+    author: doc.AUTHOR ?? "",
+    publisher: doc.PUBLISHER ?? "",
+    totalPages: parsePageCount(doc.PAGE),
+    isbn13: (doc.EA_ISBN ?? "").trim(),
+    cover: doc.TITLE_URL ?? "",
+    category: kdc ? `KDC ${kdc}` : "",
+    genre: genreFromKdc(kdc) ?? "",
+  };
 }
+
 
 export class BookService implements IBookService {
   constructor(private readonly db: AppDbContext, private readonly config: IConfiguration) {}
@@ -79,7 +90,7 @@ export class BookService implements IBookService {
     return result.rows;
   }
 
-  // 카카오 책 검색 API로 책 검색 (제목 키워드). 페이지 수는 책장 추가 시 알라딘 단건 조회로 채움
+  // 카카오 책 검색 API로 책 검색 (제목 키워드). 페이지 수·장르는 책장 추가 시 lookupByIsbn으로 채움
   async searchKakao(keyword: string): Promise<BookSearchResultDto[]> {
     const url =
       "https://dapi.kakao.com/v3/search/book" +
@@ -91,7 +102,7 @@ export class BookService implements IBookService {
     return (data?.documents ?? []).map(fromKakao);
   }
 
-  // 카카오 ISBN 단건 조회 (알라딘에 없는 책의 대체 경로, 페이지 수 X)
+  // 카카오 ISBN 단건 조회 (제목·저자·표지, 페이지 수 X)
   async lookupKakao(isbn13: string): Promise<BookSearchResultDto | null> {
     const url =
       "https://dapi.kakao.com/v3/search/book" +
@@ -107,63 +118,54 @@ export class BookService implements IBookService {
     return book.isbn13 === isbn13 ? book : null;
   }
 
-  // 알라딘 ItemSearch API로 책 검색 (제목 키워드)
-  // 주의: ItemSearch는 페이지 수 안 줌 → TotalPages=0으로 옴. 상세는 LookupAladin으로
-  async searchAladin(keyword: string): Promise<BookSearchResultDto[]> {
-    const ttbKey = this.getTtbKey();
+  // 국립중앙도서관 ISBN 서지정보로 단건 조회 (페이지 수·KDC). 인증키가 없으면 null
+  async lookupSeoji(isbn13: string): Promise<BookSearchResultDto | null> {
+    const certKey = this.config.get("Nl:CertKey");
+    if (isNullOrWhiteSpace(certKey)) return null;
 
+    // isbn은 앞부분 일치 검색이라 결과에서 정확히 같은 ISBN만 사용
     const url =
-      "https://www.aladin.co.kr/ttb/api/ItemSearch.aspx" +
-      `?ttbkey=${ttbKey}` +
-      `&Query=${escapeDataString(keyword)}` +
-      "&QueryType=Title" +
-      "&SearchTarget=Book" +
-      "&MaxResults=20" +
-      "&output=js" +
-      "&Version=20131101";
+      "https://www.nl.go.kr/seoji/SearchApi.do" +
+      `?cert_key=${escapeDataString(certKey!)}` +
+      "&result_style=json" +
+      "&page_no=1" +
+      "&page_size=10" +
+      `&isbn=${escapeDataString(isbn13)}`;
 
-    const data = await fetchJsonWithRetry<AladinSearchResponse | null>(ALADIN, url);
-    logAladinError(data);
-    if (!data?.item) return [];
-
-    // 알라딘 응답 → 우리 DTO로 변환
-    return data.item.map((i) => ({
-      title: i.title ?? "",
-      author: i.author ?? "",
-      publisher: i.publisher ?? "",
-      totalPages: 0,
-      isbn13: i.isbn13 ?? "",
-      cover: i.cover ?? "",
-      category: i.categoryName ?? "",
-    }));
+    const data = await fetchJsonWithRetry<SeojiResponse | null>(SEOJI, url);
+    if (!Array.isArray(data?.docs)) {
+      if (data?.ERR_CODE || data?.ERR_MESSAGE || data?.RESULT)
+        throw new ExternalServiceError(`${SEOJI} 오류: ${data.ERR_CODE ?? ""} ${data.ERR_MESSAGE ?? data.RESULT ?? ""}`.trim());
+      return null;
+    }
+    const doc = data!.docs!.find((d) => (d.EA_ISBN ?? "").trim() === isbn13);
+    return doc ? fromSeoji(doc) : null;
   }
 
-  // 알라딘 ItemLookUp API로 ISBN13 단건 조회 (페이지 수까지 포함)
-  async lookupAladin(isbn13: string): Promise<BookSearchResultDto | null> {
-    const ttbKey = this.getTtbKey();
+  // 책장 추가·단건 조회용: 제목·저자·표지는 카카오, 페이지 수·장르는 국립중앙도서관
+  // - 카카오 실패는 그대로 오류 (기본 정보가 없으면 등록 불가)
+  // - 국립중앙도서관 실패·키 없음은 페이지 수 0·장르 없이 진행 (보정 스크립트로 나중에 채움)
+  async lookupByIsbn(isbn13: string): Promise<BookSearchResultDto | null> {
+    const [kakao, seoji] = await Promise.all([
+      this.lookupKakao(isbn13),
+      this.lookupSeoji(isbn13).catch((ex) => {
+        console.warn(`[${SEOJI}] ${isbn13} 조회 실패, 페이지 수·장르 없이 진행: ${ex instanceof Error ? ex.message : String(ex)}`);
+        return null;
+      }),
+    ]);
+    if (!kakao && !seoji) return null;
 
-    const url =
-      "https://www.aladin.co.kr/ttb/api/ItemLookUp.aspx" +
-      `?ttbkey=${ttbKey}` +
-      "&itemIdType=ISBN13" +
-      `&ItemId=${escapeDataString(isbn13)}` +
-      "&output=js" +
-      "&Version=20131101" +
-      "&OptResult=itemPage";
-
-    const data = await fetchJsonWithRetry<AladinSearchResponse | null>(ALADIN, url);
-    logAladinError(data);
-    const item = data?.item?.[0];
-    if (!item) return null;
-
+    const base = (kakao ?? seoji)!;
     return {
-      title: item.title ?? "",
-      author: item.author ?? "",
-      publisher: item.publisher ?? "",
-      totalPages: item.subInfo?.itemPage ?? 0,
-      isbn13: item.isbn13 ?? "",
-      cover: item.cover ?? "",
-      category: item.categoryName ?? "",
+      ...base,
+      title: kakao?.title || seoji?.title || "",
+      author: kakao?.author || seoji?.author || "",
+      publisher: kakao?.publisher || seoji?.publisher || "",
+      cover: kakao?.cover || seoji?.cover || "",
+      isbn13,
+      totalPages: seoji?.totalPages ?? 0,
+      category: seoji?.category ?? "",
+      genre: seoji?.genre ?? "",
     };
   }
 
@@ -174,10 +176,4 @@ export class BookService implements IBookService {
     return { headers: { Authorization: `KakaoAK ${apiKey}` } };
   }
 
-  private getTtbKey(): string {
-    const ttbKey = this.config.get("Aladin:TtbKey");
-    if (isNullOrWhiteSpace(ttbKey))
-      throw new InvalidOperationError("알라딘 TTBKey가 설정되지 않았습니다. (환경변수 Aladin__TtbKey 확인)");
-    return ttbKey!;
-  }
 }

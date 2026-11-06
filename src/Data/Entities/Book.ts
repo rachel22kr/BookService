@@ -7,7 +7,7 @@ export interface Book {
   publisher: string | null;
   cover: string | null;
   description: string | null;
-  category: string | null;   // 알라딘 카테고리 원문
-  genre: string | null;      // 카테고리 두 번째 단계 (취향 분석용)
+  category: string | null;   // 분류 원문 (예: "KDC 813.7")
+  genre: string | null;      // 취향 분석용 장르 (KDC 기준, 예: "소설")
   createdAt: Date;
 }

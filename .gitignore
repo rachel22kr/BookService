@@ -47,3 +47,6 @@ dist/
 .env
 .env.*
 !.env.example
+
+# 성능 측정 결과 (tests/perf/perf.mjs)
+perf-result-*.json
