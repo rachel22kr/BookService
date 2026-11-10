@@ -13,8 +13,9 @@ if (fs.existsSync(envFile)) {
 const environment = process.env.ASPNETCORE_ENVIRONMENT ?? "Production";
 
 const values = new Map<string, string>();
+// 빈 값(예: .env의 "Resend__From=")은 설정 안 한 것으로 취급 → 각 기능의 기본값이 적용됨
 for (const [k, v] of Object.entries(process.env)) {
-  if (v !== undefined) values.set(k.replace(/__/g, ":").toLowerCase(), v);
+  if (v !== undefined && v.trim() !== "") values.set(k.replace(/__/g, ":").toLowerCase(), v);
 }
 
 export const configuration = {

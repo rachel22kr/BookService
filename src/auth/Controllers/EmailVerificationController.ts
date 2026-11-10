@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { action, bindBody } from "../../Common/Http/ModelBinding";
-import { TooManyRequestsError, errorMessage } from "../../Common/Http/Errors";
+import { ExternalServiceError, TooManyRequestsError, errorMessage } from "../../Common/Http/Errors";
 import {
   SendCodeDto, SendCodeDtoDefaults, SendCodeDtoSchema,
   VerifyCodeDto, VerifyCodeDtoDefaults, VerifyCodeDtoSchema,
@@ -22,6 +22,8 @@ export function EmailVerificationController(verificationService: EmailVerificati
     } catch (ex) {
       if (ex instanceof TooManyRequestsError)
         return res.status(429).json({ message: ex.message });
+      if (ex instanceof ExternalServiceError)
+        return res.status(ex.status).json({ message: ex.message });
       return res.status(400).json({ message: errorMessage(ex) });
     }
   }));
