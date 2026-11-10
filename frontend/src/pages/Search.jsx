@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Cover, Empty, Loading, Heading } from '../components/UI.jsx';
 import { useResource } from '../useResource.js';
+import ManualBookForm from '../components/ManualBookForm.jsx';
 
 export default function Search({ api, revision, notify, refresh }) {
   const shelf = useResource(signal => api.shelf(signal), [api, revision]);
@@ -20,6 +21,7 @@ export default function Search({ api, revision, notify, refresh }) {
   const [adding, setAdding] = useState(null);
   const [addResults, setAddResults] = useState({});
   const [validation, setValidation] = useState('');
+  const [manualOpen, setManualOpen] = useState(false);
   const addLock = useRef(false);
   const registered = useRef(new Set());
   const active = useRef(null);
@@ -125,5 +127,9 @@ export default function Search({ api, revision, notify, refresh }) {
               {result && <p className={`book-add-result${result.error ? ' book-add-error' : ''}`} role={result.error ? 'alert' : 'status'}>{result.message}</p>}
             </div></div></article>);
       })}</div>
+    {state.searched && !state.loading && (manualOpen
+      ? <ManualBookForm api={api} notify={notify} refresh={refresh} onClose={() => setManualOpen(false)} />
+      : <div className="manual-book-cta"><span>찾는 책이 없나요?</span>
+        <button type="button" className="btn-secondary btn-sm" onClick={() => setManualOpen(true)}>도서 직접 등록</button></div>)}
   </section>;
 }

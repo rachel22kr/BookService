@@ -8,6 +8,14 @@ export class BadHttpRequestError extends Error {
   }
 }
 
+// 입력값 검증 실패 (필드별 오류 목록 포함) → 400 { message, errors }
+export class ValidationError extends BadHttpRequestError {
+  constructor(public readonly errors: Record<string, string[]>) {
+    super(Object.values(errors)[0]?.[0] ?? "입력값이 올바르지 않습니다.");
+    this.name = "ValidationError";
+  }
+}
+
 export class InvalidOperationError extends Error {
   constructor(message: string) {
     super(message);

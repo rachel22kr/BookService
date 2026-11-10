@@ -42,9 +42,12 @@ export function createApi(token, onExpired, isCurrent = () => true) {
     if (!response.ok) {
       if (response.status === 401 && token) onExpired();
       const validation = data?.errors && Object.values(data.errors).flat().join(' ');
-      throw new Error(data?.message || validation || data?.title ||
+      const error = new Error(data?.message || validation || data?.title ||
         (typeof data === 'string' && !data.includes('<') ? data : '') ||
         (response.status === 401 ? '로그인이 필요합니다.' : `요청 실패 (${response.status})`));
+      error.status = response.status;
+      if (data?.errors && typeof data.errors === 'object') error.errors = data.errors;
+      throw error;
     }
     return data;
   }
@@ -57,6 +60,7 @@ export function createApi(token, onExpired, isCurrent = () => true) {
     shelf: (signal) => request('/api/mybooks', { signal }),
     search: (keyword, signal) => request(`/api/library/search?keyword=${encodeURIComponent(keyword)}`, { signal }),
     add: (isbn13) => request('/api/mybooks', { method: 'POST', body: { isbn13 } }),
+    registerBook: (body) => request('/api/library/books', { method: 'POST', body }),
     remove: (id) => request(`/api/mybooks/${id}`, { method: 'DELETE' }),
     likes: (signal) => request('/api/likes', { signal }),
     like: (isbn13) => request('/api/likes', { method: 'POST', body: { isbn13 } }),

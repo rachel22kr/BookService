@@ -16,6 +16,13 @@ const MAIN_CLASS: Record<number, string> = {
 
 const LITERATURE_FORM: Record<number, string> = { 1: "시", 2: "희곡", 3: "소설", 4: "에세이" };
 
+// genreFromKdc가 돌려줄 수 있는 장르 전체 (직접 등록 시 허용 목록)
+export const BOOK_GENRES: readonly string[] = [
+  ...Object.values(MAIN_CLASS),
+  ...Object.values(LITERATURE_FORM),
+  "경제·경영",
+];
+
 export function genreFromKdc(kdc: string | null | undefined): string | null {
   const digits = (kdc ?? "").match(/\d{1,3}/)?.[0];
   if (!digits) return null;

@@ -410,3 +410,14 @@ button { border-radius: 6px; }
 .liked-section { margin-top: 32px; }
 .liked-actions { display: flex; align-items: center; gap: 8px; }
 .liked-actions .btn-secondary { flex: 1; min-width: 0; }
+
+/* 도서 직접 등록 */
+.manual-book-cta { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 24px; font-size: 13px; color: var(--muted); }
+.manual-book-form { max-width: 480px; margin: 24px auto; padding: 20px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.manual-book-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+.manual-book-head h2 { font-size: 16px; }
+.manual-book-desc { font-size: 12px; color: var(--muted); margin-bottom: 16px; }
+.manual-book-form select { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; background: white; }
+.manual-book-form [aria-invalid="true"] { border-color: var(--danger); }
+.field-error { margin-top: 4px; font-size: 11px; color: var(--danger); }
+@media (max-width: 640px) { .manual-book-cta { flex-direction: column; margin: 16px; } .manual-book-form { margin: 16px; } }

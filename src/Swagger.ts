@@ -60,6 +60,22 @@ export const swaggerDocument = {
     "/api/Library/lookup": {
       get: { tags: ["Library"], parameters: [strQuery("isbn", true)], responses: ok(ref("BookSearchResultDto")) },
     },
+    "/api/library/books": {
+      post: {
+        tags: ["Library"],
+        description:
+          "도서 직접 등록 (로그인 필요). 이미 DB에 있으면 200 source=existing, 외부 API에 있는 ISBN이면 공식 정보로 201 source=external, " +
+          "그 외 입력값으로 201 source=manual. 비정상 입력 400 { message, errors }, 하루 5권 초과 429",
+        requestBody: json(ref("RegisterBookDto")),
+        responses: {
+          200: { description: "이미 등록된 책", ...json(ref("RegisteredBookDto")) },
+          201: { description: "새로 등록", ...json(ref("RegisteredBookDto")) },
+          400: { description: "입력값 오류" },
+          401: { description: "로그인 필요" },
+          429: { description: "하루 등록 한도 초과" },
+        },
+      },
+    },
     "/api/mybooks": {
       get: { tags: ["MyBook"], responses: ok(arrayOf("MyBookDto")) },
       post: { tags: ["MyBook"], requestBody: json(ref("AddMyBookDto")), responses: ok(ref("MyBookDto")) },
@@ -143,6 +159,26 @@ export const swaggerDocument = {
       BookSearchResultDto: {
         type: "object",
         properties: { title: str, author: str, publisher: str, totalPages: int, isbn13: str, cover: str, category: str, genre: str },
+      },
+      RegisterBookDto: {
+        type: "object",
+        required: ["title", "author", "totalPages", "isbn13"],
+        properties: {
+          title: { type: "string", maxLength: 200 },
+          author: { type: "string", maxLength: 100 },
+          totalPages: { type: "integer", format: "int32", minimum: 1, maximum: 19999 },
+          isbn13: { type: "string", description: "978/979로 시작하는 ISBN13 (하이픈 허용)" },
+          publisher: { type: "string", nullable: true, maxLength: 100 },
+          cover: { type: "string", nullable: true, description: "https 이미지 주소" },
+          genre: { type: "string", nullable: true, description: "정해진 장르 목록 중 하나" },
+        },
+      },
+      RegisteredBookDto: {
+        type: "object",
+        properties: {
+          bookId: int, title: str, author: str, publisher: strNull, totalPages: int, isbn13: str,
+          cover: strNull, genre: strNull, source: { type: "string", enum: ["manual", "external", "existing"] },
+        },
       },
       AddMyBookDto: { type: "object", properties: { isbn13: str } },
       UpdatePageDto: { type: "object", properties: { currentPage: int } },

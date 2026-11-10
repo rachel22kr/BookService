@@ -17,6 +17,8 @@ import { createEmailSender } from "./Common/Mail/EmailSender";
 import { BookService } from "./books/Services/BookService";
 import { MyBookService } from "./books/Services/MyBookService";
 import { LibraryController } from "./books/Controllers/LibraryController";
+import { BookRegistrationService } from "./books/Services/BookRegistrationService";
+import { BookRegistrationController } from "./books/Controllers/BookRegistrationController";
 import { MyBookController } from "./books/Controllers/MyBookController";
 import { ReviewService } from "./reviews/Services/ReviewService";
 import { ReviewController } from "./reviews/Controllers/ReviewController";
@@ -39,6 +41,7 @@ async function main() {
   const oauthStateStore = new OAuthStateStore();
   const bookService = new BookService(db, configuration);
   const myBookService = new MyBookService(db, bookService);
+  const bookRegistrationService = new BookRegistrationService(db, bookService);
   const reviewService = new ReviewService(db);
   const tasteService = new TasteService(db);
   const likeService = new LikeService(db, bookService);
@@ -69,6 +72,7 @@ async function main() {
   app.use("/api/auth/email", EmailVerificationController(emailVerificationService));
   app.use("/api/auth/oauth", OAuthController(authService, googleOAuthService, oauthStateStore));
   app.use("/api/auth", AuthController(authService));
+  app.use("/api/library/books", BookRegistrationController(bookRegistrationService, authorize));
   app.use("/api/library", LibraryController(bookService));
   app.use("/api/mybooks", MyBookController(myBookService, authorize));
   app.use("/api/likes", LikeController(likeService, authorize));
