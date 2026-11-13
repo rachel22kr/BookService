@@ -49,6 +49,14 @@ beforeEach(() => {
       reviews.push(review); return reply(review);
     }
     if (path === '/api/review/mine') return reply(reviews.map(review => ({ ...review, bookTitle: book.title })));
+    const reviewMatch = path.match(/^\/api\/review\/(\d+)$/);
+    if (reviewMatch && method === 'PATCH') {
+      const index = reviews.findIndex(review => review.id === Number(reviewMatch[1]));
+      reviews[index] = { ...reviews[index], ...body }; return reply(reviews[index]);
+    }
+    if (reviewMatch && method === 'DELETE') {
+      reviews = reviews.filter(review => review.id !== Number(reviewMatch[1])); return reply(null, 204);
+    }
     throw new Error(`Unexpected endpoint: ${method} ${path}`);
   }));
 });
@@ -175,6 +183,72 @@ describe('React migration', () => {
     const mineRequests = calls.filter(call => call.path === '/api/review/mine');
     expect(mineRequests).toHaveLength(2);
     expect(mineRequests[1].options.headers.Authorization).toBe('Bearer test-token');
+  });
+
+  it('shows edit/delete only on my reviews, then edits and deletes after confirmation', async () => {
+    reviews = [
+      { id: 40, bookId: 12, writerId: 1, page: 5, content: '내 감상', createdAt: '2026-10-16T01:00:00Z' },
+      { id: 41, bookId: 12, writerId: 2, page: 3, content: '남의 감상', createdAt: '2026-10-15T01:00:00Z' },
+    ];
+    session(); const actor = userEvent.setup(); render(<App />);
+    await actor.click(await screen.findByRole('button', { name: /테스트 도서/ }));
+    await screen.findByText('내 감상');
+    // Only the writer sees owner actions.
+    expect(screen.getAllByRole('button', { name: /한줄평 수정/ })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: '5페이지 한줄평 수정' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '3페이지 한줄평 수정' })).toBeNull();
+
+    await actor.click(screen.getByRole('button', { name: '5페이지 한줄평 수정' }));
+    const form = screen.getByRole('form', { name: '한줄평 수정' });
+    const content = form.querySelector('textarea');
+    await actor.clear(content); await actor.type(content, '  고친 감상  ');
+    await actor.click(screen.getByRole('button', { name: '저장' }));
+    await screen.findByText('고친 감상', { selector: '.review-content' });
+    const patch = calls.find(call => call.options.method === 'PATCH' && call.path === '/api/review/40');
+    expect(patch.body).toEqual({ page: 5, content: '고친 감상' });
+    expect(screen.getByText('한줄평 수정됨')).toBeTruthy();
+
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await actor.click(screen.getByRole('button', { name: '5페이지 한줄평 삭제' }));
+    expect(calls.some(call => call.options.method === 'DELETE' && call.path === '/api/review/40')).toBe(false);
+    confirm.mockReturnValue(true);
+    await actor.click(screen.getByRole('button', { name: '5페이지 한줄평 삭제' }));
+    await waitFor(() => expect(screen.queryByText('고친 감상')).toBeNull());
+    expect(screen.getByText('남의 감상')).toBeTruthy();
+    confirm.mockRestore();
+  });
+
+  it('edits and deletes from the my-reviews page', async () => {
+    reviews = [{ id: 40, bookId: 12, writerId: 1, page: 5, content: '내 감상', createdAt: '2026-10-16T01:00:00Z' }];
+    session(); const actor = userEvent.setup(); render(<App />);
+    await screen.findByText(book.title);
+    await actor.click(screen.getByRole('button', { name: '감상 기록' }));
+    await actor.click(await screen.findByRole('button', { name: '5페이지 한줄평 수정' }));
+    const form = screen.getByRole('form', { name: '한줄평 수정' });
+    const pageInput = form.querySelector('input');
+    await actor.clear(pageInput); await actor.type(pageInput, '7');
+    await actor.click(screen.getByRole('button', { name: '저장' }));
+    await screen.findByText('테스트 도서 · 7p');
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await actor.click(screen.getByRole('button', { name: '7페이지 한줄평 삭제' }));
+    await screen.findByText('아직 작성한 감상평이 없어요.');
+    confirm.mockRestore();
+  });
+
+  it('keeps the edit form open and shows the server error when saving fails', async () => {
+    reviews = [{ id: 40, bookId: 12, writerId: 1, page: 5, content: '내 감상', createdAt: '2026-10-16T01:00:00Z' }];
+    session(); const actor = userEvent.setup(); render(<App />);
+    await actor.click(await screen.findByRole('button', { name: /테스트 도서/ }));
+    await actor.click(await screen.findByRole('button', { name: '5페이지 한줄평 수정' }));
+    const native = fetch.getMockImplementation();
+    fetch.mockImplementation(async (path, options = {}) => options.method === 'PATCH'
+      ? new Response(JSON.stringify({ message: '현재 페이지(10)보다 뒤의 페이지에는 작성할 수 없습니다. 먼저 진행도를 갱신해주세요.' }), { status: 400 })
+      : native(path, options));
+    const pageInput = screen.getByRole('form', { name: '한줄평 수정' }).querySelector('input');
+    await actor.clear(pageInput); await actor.type(pageInput, '50');
+    await actor.click(screen.getByRole('button', { name: '저장' }));
+    await screen.findByText(/현재 페이지\(10\)보다 뒤/);
+    expect(screen.getByRole('form', { name: '한줄평 수정' })).toBeTruthy();
   });
 
   it('recovers from corrupt persisted data and expires a rejected token', async () => {
