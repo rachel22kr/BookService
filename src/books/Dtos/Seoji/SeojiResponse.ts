@@ -18,6 +18,7 @@ export interface SeojiDoc {
   EA_ISBN?: string;     // ISBN13
   PAGE?: string;        // 예: "304", "304 p."
   KDC?: string;         // 한국십진분류, 예: "813.7"
-  SUBJECT?: string;
+  EA_ADD_CODE?: string; // ISBN 부가기호 5자리, 예: "03810" (뒤 3자리가 내용분류)
+  SUBJECT?: string;     // KDC 대분류 한 자리, 예: "8"
   TITLE_URL?: string;   // 표지 이미지 URL
 }

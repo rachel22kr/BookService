@@ -8,7 +8,7 @@ import { BookDto } from "../Dtos/BookDto";
 import { BookQueryDto } from "../Dtos/BookQueryDto";
 import { BookSearchResultDto } from "../Dtos/BookSearchResultDto";
 import { SeojiDoc, SeojiResponse } from "../Dtos/Seoji/SeojiResponse";
-import { genreFromKdc, parsePageCount } from "../Genre";
+import { genreFromKdc, parsePageCount, seojiClassCode } from "../Genre";
 import { IBookService } from "./IBookService";
 
 // C# Uri.EscapeDataString과 동일 (RFC 3986 unreserved 외 모두 인코딩)
@@ -54,7 +54,7 @@ function fromKakao(doc: KakaoBookDocument): BookSearchResultDto {
 
 // 국립중앙도서관 서지정보 → 우리 DTO (페이지 수·KDC 분류 제공)
 function fromSeoji(doc: SeojiDoc): BookSearchResultDto {
-  const kdc = (doc.KDC ?? "").trim();
+  const cls = seojiClassCode(doc);
   return {
     title: doc.TITLE ?? "",
     author: doc.AUTHOR ?? "",
@@ -62,8 +62,8 @@ function fromSeoji(doc: SeojiDoc): BookSearchResultDto {
     totalPages: parsePageCount(doc.PAGE),
     isbn13: (doc.EA_ISBN ?? "").trim(),
     cover: doc.TITLE_URL ?? "",
-    category: kdc ? `KDC ${kdc}` : "",
-    genre: genreFromKdc(kdc) ?? "",
+    category: cls ? `${cls.source} ${cls.code}` : "",
+    genre: genreFromKdc(cls?.code) ?? "",
   };
 }
 
