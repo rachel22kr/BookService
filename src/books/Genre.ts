@@ -34,6 +34,21 @@ export function genreFromKdc(kdc: string | null | undefined): string | null {
   return MAIN_CLASS[main] ?? null;
 }
 
+// 국립중앙도서관 서지정보에서 장르 계산에 쓸 분류 번호
+// 실제 응답은 KDC가 비어 있는 경우가 많아 아래 순서로 대신 씀 (2026-11-13 실제 응답 확인)
+// 1. KDC ("813.7")
+// 2. ISBN 부가기호 EA_ADD_CODE의 뒤 3자리 = 내용분류 ("03810" → "810" 한국문학, "03320" → "320" 경제)
+// 3. SUBJECT = KDC 대분류 한 자리 ("8" → 문학)
+export function seojiClassCode(doc: { KDC?: string; EA_ADD_CODE?: string; SUBJECT?: string }): { code: string; source: string } | null {
+  const kdc = (doc.KDC ?? "").trim();
+  if (/^\d/.test(kdc)) return { code: kdc, source: "KDC" };
+  const addCode = (doc.EA_ADD_CODE ?? "").trim();
+  if (/^\d{5}$/.test(addCode)) return { code: addCode.slice(2), source: "부가기호" };
+  const subject = (doc.SUBJECT ?? "").trim();
+  if (/^\d$/.test(subject)) return { code: subject, source: "주제" };
+  return null;
+}
+
 // 서지정보의 쪽수 문자열 → 숫자 ("304", "304 p.", "xii, 304p", "2권 304쪽" → 304). 없거나 이상하면 0
 export function parsePageCount(page: string | number | null | undefined): number {
   const valid = (n: number) => (Number.isInteger(n) && n > 0 && n < 20000 ? n : 0);
