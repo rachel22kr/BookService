@@ -24,8 +24,15 @@ export function Heading({ title, children }) {
   return <><h1 className="page-title">{title}</h1><div className="page-desc">{children}</div></>;
 }
 
+// 숫자 칸에 커서가 있을 때 마우스 휠을 굴리면 브라우저가 값을 몰래 1씩 바꿈.
+// 휠을 굴리면 칸에서 커서를 빼서 값은 그대로 두고 화면만 스크롤되게 함.
+export function blurOnWheel(event) {
+  if (document.activeElement === event.currentTarget) event.currentTarget.blur();
+}
+
 export function Field({ label, id, ...props }) {
-  return <div className="field"><label htmlFor={id}>{label}</label><input id={id} {...props} /></div>;
+  return <div className="field"><label htmlFor={id}>{label}</label>
+    <input id={id} {...(props.type === 'number' ? { onWheel: blurOnWheel } : {})} {...props} /></div>;
 }
 
 export function formatDate(iso, { timeZone, includeYear = false } = {}) {
