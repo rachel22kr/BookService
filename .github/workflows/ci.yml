@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   backend:
-    name: 백엔드 타입 검사 · 빌드 · 마이그레이션
+    name: 백엔드 타입 검사 · 빌드 · 테스트 · 마이그레이션
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -35,6 +35,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
+      # 단위·통합 테스트 (dist를 사용하므로 빌드 뒤에 실행)
+      - run: npm test
       # 빈 DB에 서버를 띄워 마이그레이션 전체가 적용되고 응답하는지 확인
       - name: 마이그레이션 · 기동 확인
         env:

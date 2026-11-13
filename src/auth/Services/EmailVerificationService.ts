@@ -3,6 +3,7 @@ import { AppDbContext } from "../../Data/AppDbContext";
 import { IEmailSender } from "../../Common/Mail/EmailSender";
 import {
   BadHttpRequestError,
+  ExternalServiceError,
   InvalidOperationError,
   TooManyRequestsError,
 } from "../../Common/Http/Errors";
@@ -77,7 +78,9 @@ export class EmailVerificationService {
     } catch (err) {
       // 발송 실패 시 재발송 대기 없이 바로 다시 요청할 수 있게 함
       await this.db.query(`DELETE FROM "EmailVerifications" WHERE "Email" = $1`, [email]);
-      throw err;
+      // 원인(Resend 오류 등)은 서버 로그에만 남기고, 사용자에게는 정리된 메시지로 502
+      console.error(`[메일 발송 실패] to=${email}`, err);
+      throw new ExternalServiceError("인증 메일을 보내지 못했습니다. 잠시 후 다시 시도하거나 Google 로그인을 이용해주세요.");
     }
   }
 
