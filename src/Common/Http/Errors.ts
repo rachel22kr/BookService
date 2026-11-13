@@ -30,6 +30,14 @@ export class UnauthorizedAccessError extends Error {
   }
 }
 
+// 로그인은 했지만 권한이 없는 대상 (예: 남이 쓴 한줄평 수정/삭제) → 403
+export class ForbiddenError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ForbiddenError";
+  }
+}
+
 export class TooManyRequestsError extends Error {
   constructor(message: string) {
     super(message);

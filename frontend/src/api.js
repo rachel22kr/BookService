@@ -68,6 +68,8 @@ export function createApi(token, onExpired, isCurrent = () => true) {
     updatePage: (id, currentPage) => request(`/api/mybooks/${id}/page`, { method: 'PATCH', body: { currentPage } }),
     nearby: (book, signal) => request(`/api/review/near?bookId=${book.bookId}&currentPage=${book.currentPage}&take=5`, { signal }),
     review: (body) => request('/api/review', { method: 'POST', body }),
+    updateReview: (id, body) => request(`/api/review/${id}`, { method: 'PATCH', body }),
+    deleteReview: (id) => request(`/api/review/${id}`, { method: 'DELETE' }),
     mine: (signal) => request('/api/review/mine', { signal }),
   };
 }

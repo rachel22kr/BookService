@@ -1,13 +1,14 @@
 import { AppDbContext, BOOK_COLUMNS, REVIEW_COLUMNS, USER_BOOK_COLUMNS } from "../../Data/AppDbContext";
 import { Book } from "../../Data/Entities/Book";
 import { UserBook } from "../../Data/Entities/UserBook";
-import { BadHttpRequestError, InvalidOperationError } from "../../Common/Http/Errors";
+import { BadHttpRequestError, ForbiddenError, InvalidOperationError } from "../../Common/Http/Errors";
 import { isNullOrWhiteSpace } from "../../Common/Validators/InputValidator";
 import { CreateReviewDto } from "../Dtos/CreateReviewDto";
 import { MyReviewDto } from "../Dtos/MyReviewDto";
 import { ReactionSummaryDto, ReactionType } from "../Dtos/ReactionDto";
 import { ReviewDto } from "../Dtos/ReviewDto";
 import { ReviewQueryDto } from "../Dtos/ReviewQueryDto";
+import { UpdateReviewDto } from "../Dtos/UpdateReviewDto";
 import { IReviewService } from "./IReviewService";
 
 // 반응 종류 → 집계 컬럼 (SQL에 직접 들어가므로 이 표에 있는 값만 사용)
@@ -21,37 +22,11 @@ const myReactionsColumn = (userParam: number) => `
 export class ReviewService implements IReviewService {
   constructor(private readonly db: AppDbContext) {}
 
-  // 한줄평 작성: 위시리스트 확인 → 페이지 검증 → 저장 → CurrentPage 자동 max 갱신
+  // 한줄평 작성: 내용·페이지 검증 → 저장
   async createReview(userId: number, dto: CreateReviewDto): Promise<ReviewDto> {
     if (isNullOrWhiteSpace(dto.content))
       throw new BadHttpRequestError("한줄평 내용을 입력해주세요.");
-
-    if (dto.page <= 0)
-      throw new BadHttpRequestError("페이지는 1 이상이어야 합니다.");
-
-    const userBook = (
-      await this.db.query<UserBook>(
-        `SELECT ${USER_BOOK_COLUMNS} FROM "UserBooks" WHERE "UserId" = $1 AND "BookId" = $2 LIMIT 1`,
-        [userId, dto.bookId]
-      )
-    ).rows[0];
-    if (!userBook)
-      throw new InvalidOperationError("위시리스트에 등록된 책에만 한줄평을 작성할 수 있습니다.");
-
-    const book = (
-      await this.db.query<Book>(`SELECT ${BOOK_COLUMNS} FROM "Books" WHERE "Id" = $1 LIMIT 1`, [dto.bookId])
-    ).rows[0];
-    if (!book) throw new InvalidOperationError("Sequence contains no elements");
-
-    // 스포 방지: 현재 진행한 페이지 이하만 작성 가능
-    if (dto.page > userBook.currentPage)
-      throw new BadHttpRequestError(
-        `현재 페이지(${userBook.currentPage})보다 뒤의 페이지에는 작성할 수 없습니다. 먼저 진행도를 갱신해주세요.`
-      );
-
-    // TotalPages 알면 상한 검증, 모르면(0) 통과
-    if (book.totalPages > 0 && dto.page > book.totalPages)
-      throw new BadHttpRequestError(`페이지는 총 페이지 수(${book.totalPages})를 넘을 수 없습니다.`);
+    await this.validatePage(userId, dto.bookId, dto.page);
 
     const review = (
       await this.db.query<Omit<ReviewDto, "myReactions">>(
@@ -63,6 +38,86 @@ export class ReviewService implements IReviewService {
     ).rows[0];
 
     return { ...review, myReactions: [] };
+  }
+
+  // 한줄평 수정: 작성자 확인 → 내용 검증 → 페이지를 바꿀 때만 작성과 같은 페이지 검증
+  // (페이지를 그대로 두면 책장에서 책을 뺀 뒤에도 내용은 고칠 수 있음)
+  async updateReview(userId: number, reviewId: number, dto: UpdateReviewDto): Promise<ReviewDto | null> {
+    const review = await this.findOwnReview(userId, reviewId, "수정");
+    if (!review) return null;
+
+    if (isNullOrWhiteSpace(dto.content))
+      throw new BadHttpRequestError("한줄평 내용을 입력해주세요.");
+    if (dto.page !== review.page)
+      await this.validatePage(userId, review.bookId, dto.page);
+
+    const updated = (
+      await this.db.query<ReviewDto>(
+        `UPDATE "Reviews" SET "Page" = $1, "Content" = $2
+         WHERE "Id" = $3 AND "WriterId" = $4
+         RETURNING ${REVIEW_COLUMNS}, ${myReactionsColumn(4)}`,
+        [dto.page, dto.content.trim(), reviewId, userId]
+      )
+    ).rows[0];
+    return updated ?? null;
+  }
+
+  // 한줄평 삭제: 작성자 확인 → 삭제 (ReviewReactions는 FK CASCADE로 함께 삭제)
+  async deleteReview(userId: number, reviewId: number): Promise<boolean> {
+    const review = await this.findOwnReview(userId, reviewId, "삭제");
+    if (!review) return false;
+
+    const result = await this.db.query(
+      `DELETE FROM "Reviews" WHERE "Id" = $1 AND "WriterId" = $2`,
+      [reviewId, userId]
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  // 한줄평이 없으면 null, 남의 한줄평이면 403
+  private async findOwnReview(
+    userId: number,
+    reviewId: number,
+    action: string
+  ): Promise<{ bookId: number; page: number } | null> {
+    const review = (
+      await this.db.query<{ writerId: number; bookId: number; page: number }>(
+        `SELECT "WriterId" AS "writerId", "BookId" AS "bookId", "Page" AS page FROM "Reviews" WHERE "Id" = $1`,
+        [reviewId]
+      )
+    ).rows[0];
+    if (!review) return null;
+    if (review.writerId !== userId)
+      throw new ForbiddenError(`내가 쓴 한줄평만 ${action}할 수 있습니다.`);
+    return review;
+  }
+
+  // 위시리스트 확인 → 1 이상 → 현재 페이지 이하(스포 방지) → 총 페이지 이하(알 때만)
+  private async validatePage(userId: number, bookId: number, page: number): Promise<void> {
+    if (page <= 0)
+      throw new BadHttpRequestError("페이지는 1 이상이어야 합니다.");
+
+    const userBook = (
+      await this.db.query<UserBook>(
+        `SELECT ${USER_BOOK_COLUMNS} FROM "UserBooks" WHERE "UserId" = $1 AND "BookId" = $2 LIMIT 1`,
+        [userId, bookId]
+      )
+    ).rows[0];
+    if (!userBook)
+      throw new InvalidOperationError("위시리스트에 등록된 책에만 한줄평을 작성할 수 있습니다.");
+
+    const book = (
+      await this.db.query<Book>(`SELECT ${BOOK_COLUMNS} FROM "Books" WHERE "Id" = $1 LIMIT 1`, [bookId])
+    ).rows[0];
+    if (!book) throw new InvalidOperationError("Sequence contains no elements");
+
+    if (page > userBook.currentPage)
+      throw new BadHttpRequestError(
+        `현재 페이지(${userBook.currentPage})보다 뒤의 페이지에는 작성할 수 없습니다. 먼저 진행도를 갱신해주세요.`
+      );
+
+    if (book.totalPages > 0 && page > book.totalPages)
+      throw new BadHttpRequestError(`페이지는 총 페이지 수(${book.totalPages})를 넘을 수 없습니다.`);
   }
 
   // 현재 페이지 이하 + 가까운 페이지 순 N개 (스포 방지 핵심)
