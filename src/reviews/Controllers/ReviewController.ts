@@ -1,10 +1,11 @@
 import { RequestHandler, Router } from "express";
 import { action, bindBody, bindQuery } from "../../Common/Http/ModelBinding";
 import { getUserId } from "../../Common/Http/Authentication";
-import { errorMessage } from "../../Common/Http/Errors";
+import { ForbiddenError, errorMessage } from "../../Common/Http/Errors";
 import { isReactionType } from "../Dtos/ReactionDto";
 import { CreateReviewDto, CreateReviewDtoDefaults, CreateReviewDtoSchema } from "../Dtos/CreateReviewDto";
 import { ReviewQueryDto, ReviewQueryDtoDefaults, ReviewQueryDtoSchema } from "../Dtos/ReviewQueryDto";
+import { UpdateReviewDto, UpdateReviewDtoDefaults, UpdateReviewDtoSchema } from "../Dtos/UpdateReviewDto";
 import { IReviewService } from "../Services/IReviewService";
 
 // api/review  [Authorize]
@@ -19,6 +20,35 @@ export function ReviewController(reviewService: IReviewService, authorize: Reque
       const result = await reviewService.createReview(userId, dto);
       return res.status(200).json(result);
     } catch (ex) {
+      return res.status(400).json({ message: errorMessage(ex) });
+    }
+  }));
+
+  // 한줄평 수정 (작성자만): 페이지·내용
+  router.patch("/:reviewId(\\d+)", authorize, action(async (req, res) => {
+    const dto = bindBody<UpdateReviewDto>(req, UpdateReviewDtoSchema, UpdateReviewDtoDefaults);
+    try {
+      const result = await reviewService.updateReview(getUserId(req), Number(req.params.reviewId), dto);
+      if (result === null)
+        return res.status(404).json({ message: "한줄평을 찾을 수 없습니다." });
+      return res.status(200).json(result);
+    } catch (ex) {
+      if (ex instanceof ForbiddenError)
+        return res.status(403).json({ message: ex.message });
+      return res.status(400).json({ message: errorMessage(ex) });
+    }
+  }));
+
+  // 한줄평 삭제 (작성자만)
+  router.delete("/:reviewId(\\d+)", authorize, action(async (req, res) => {
+    try {
+      const deleted = await reviewService.deleteReview(getUserId(req), Number(req.params.reviewId));
+      if (!deleted)
+        return res.status(404).json({ message: "한줄평을 찾을 수 없습니다." });
+      return res.status(204).end();
+    } catch (ex) {
+      if (ex instanceof ForbiddenError)
+        return res.status(403).json({ message: ex.message });
       return res.status(400).json({ message: errorMessage(ex) });
     }
   }));

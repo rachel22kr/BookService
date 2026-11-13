@@ -35,8 +35,33 @@ export function formatDate(iso, { timeZone, includeYear = false } = {}) {
   return `${includeYear ? `${date.year}. ` : ''}${Number(date.month)}/${Number(date.day)} ${date.hour}:${date.minute}`;
 }
 
-export function Review({ review }) {
+export function Review({ review, actions }) {
   return <div className="review-item"><span className="review-page">{review.page}p</span>
     <div className="review-content">{review.content}</div>
-    <div className="review-meta">작성자 #{review.writerId} · {formatDate(review.createdAt)}</div></div>;
+    <div className="review-meta">작성자 #{review.writerId} · {formatDate(review.createdAt)}</div>
+    {actions}</div>;
+}
+
+// 내 한줄평에만 보이는 수정·삭제 버튼
+export function ReviewOwnerActions({ review, editing }) {
+  const disabled = editing.busyId !== null;
+  return <div className="review-actions">
+    <button type="button" className="btn-secondary btn-sm" disabled={disabled} onClick={() => editing.startEdit(review)} aria-label={`${review.page}페이지 한줄평 수정`}>수정</button>
+    <button type="button" className="btn-danger btn-sm" disabled={disabled} onClick={() => editing.remove(review)} aria-label={`${review.page}페이지 한줄평 삭제`}>삭제</button>
+  </div>;
+}
+
+// 한줄평 수정 폼 (페이지·내용)
+export function ReviewEditForm({ review, editing }) {
+  const [page, setPage] = useState(String(review.page));
+  const [content, setContent] = useState(review.content);
+  const busy = editing.busyId === review.id;
+  return <form className="review-edit" aria-label="한줄평 수정" onSubmit={event => { event.preventDefault(); editing.save(review, { page: Number(page), content }); }}>
+    <Field label="페이지" id={`edit-review-page-${review.id}`} type="number" min="1" step="1" required value={page} onChange={e => setPage(e.target.value)} />
+    <div className="field"><label htmlFor={`edit-review-content-${review.id}`}>내용</label>
+      <textarea id={`edit-review-content-${review.id}`} required value={content} onChange={e => setContent(e.target.value)} /></div>
+    <div className="review-actions">
+      <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={editing.cancelEdit}>취소</button>
+      <button type="submit" className="btn-primary btn-sm" disabled={busy}>{busy ? '저장 중…' : '저장'}</button>
+    </div></form>;
 }

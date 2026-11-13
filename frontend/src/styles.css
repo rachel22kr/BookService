@@ -421,3 +421,11 @@ button { border-radius: 6px; }
 .manual-book-form [aria-invalid="true"] { border-color: var(--danger); }
 .field-error { margin-top: 4px; font-size: 11px; color: var(--danger); }
 @media (max-width: 640px) { .manual-book-cta { flex-direction: column; margin: 16px; } .manual-book-form { margin: 16px; } }
+
+/* 한줄평 수정·삭제 */
+.review-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 6px; }
+.review-actions .btn-primary { width: auto; }
+.review-edit { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.review-edit .field { margin-bottom: 8px; }
+.review-edit .field input { max-width: 100px; }
+.my-review-card .review-edit { padding: 0; border-bottom: none; }

@@ -1,15 +1,17 @@
 import { useState } from 'react';
-import { Cover, Empty, Loading, Field, Heading, Review } from '../components/UI.jsx';
+import { Cover, Empty, Loading, Field, Heading, Review, ReviewEditForm, ReviewOwnerActions } from '../components/UI.jsx';
 import { useResource } from '../useResource.js';
+import { useReviewEditing } from '../useReviewEditing.js';
 import { progressOf, statusOf, READING_STATUS_LABELS } from '../readingProgress.js';
 
-export default function Reader({ api, book, setBook, refresh, notify, back }) {
+export default function Reader({ api, userId, book, setBook, refresh, notify, back }) {
   const [currentPage, setCurrentPage] = useState(String(book.currentPage));
   const [page, setPage] = useState('');
   const [content, setContent] = useState('');
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
   const reviews = useResource(signal => api.nearby(book, signal), [api, book.bookId, book.currentPage, revision]);
+  const editing = useReviewEditing({ api, notify, onChanged: () => { setRevision(value => value + 1); refresh(); } });
   const progress = progressOf(book);
   const status = statusOf(book);
   async function saveProgress(event) {
@@ -56,7 +58,8 @@ export default function Reader({ api, book, setBook, refresh, notify, back }) {
       <div className="book-information"><h2>책 정보</h2><dl><div><dt>저자</dt><dd>{book.author || '정보 없음'}</dd></div><div><dt>출판사</dt><dd>{book.publisher || '정보 없음'}</dd></div><div><dt>ISBN</dt><dd>{book.isbn13 || '정보 없음'}</dd></div><div><dt>총 페이지</dt><dd>{progress.total ?? '정보 없음'}</dd></div></dl></div></div>
       <div className="reader-main"><div className="section-card"><h2 className="section-title">이 페이지까지의 한줄평</h2><p className="section-description">현재 읽은 페이지({book.currentPage}p) 이하의 한줄평만 보여드려요. 최대 5개까지 표시해요.</p>
         {reviews.loading ? <Loading /> : reviews.error ? <Empty error onRetry={reviews.retry}>{reviews.error}</Empty> : !reviews.data.length ?
-          <Empty>현재 페이지 이하 한줄평이 없어요.</Empty> : reviews.data.map(review => <Review key={review.id} review={review} />)}</div>
+          <Empty>현재 페이지 이하 한줄평이 없어요.</Empty> : reviews.data.map(review => editing.editingId === review.id ? <ReviewEditForm key={review.id} review={review} editing={editing} />
+            : <Review key={review.id} review={review} actions={review.writerId === userId && <ReviewOwnerActions review={review} editing={editing} />} />)}</div>
         <form className="section-card review-form" onSubmit={createReview}><h2 className="section-title">한줄평 작성하기</h2>
           <Field label="페이지" id="review-page" type="number" min="1" step="1" placeholder="작성 페이지" required value={page} onChange={e => setPage(e.target.value)} />
           <div className="field"><label htmlFor="review-content">내용</label><textarea id="review-content" placeholder="이 페이지에서의 한 줄 감상…" required value={content} onChange={e => setContent(e.target.value)} /></div>

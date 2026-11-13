@@ -129,7 +129,7 @@ test('frontend to Express HTTP contracts (service doubles; not a real DB integra
     });
     for (const [label, credential] of [['missing', undefined], ['invalid', 'invalid-fixture'], ['expired', jwt.sign({ sub: '1' }, key, { expiresIn: -601 })]]) {
       await t.test(`${label} token rejects all protected frontend endpoints`, async () => {
-        const routes = [['GET', '/api/mybooks'], ['POST', '/api/mybooks'], ['DELETE', '/api/mybooks/7'], ['PATCH', '/api/mybooks/7/page'], ['GET', '/api/review/near'], ['GET', '/api/review/mine'], ['POST', '/api/review']];
+        const routes = [['GET', '/api/mybooks'], ['POST', '/api/mybooks'], ['DELETE', '/api/mybooks/7'], ['PATCH', '/api/mybooks/7/page'], ['GET', '/api/review/near'], ['GET', '/api/review/mine'], ['POST', '/api/review'], ['PATCH', '/api/review/10'], ['DELETE', '/api/review/10']];
         for (const [method, route] of routes) {
           const res = await nativeFetch(base + route, { method, headers: credential ? { Authorization: `Bearer ${credential}` } : {} });
           assert.equal(res.status, 401, route);

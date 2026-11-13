@@ -63,7 +63,8 @@
 | 204 | 성공, 본문 없음 (삭제) |
 | 400 | 형식 오류 또는 비즈니스 규칙 위반 (찾을 수 없음·중복도 현재는 400) |
 | 401 | 인증 필요 / 로그인 실패 |
-| 404 | 조회 대상 없음 (`/library/lookup`, `/review/closest`만 사용) |
+| 403 | 권한 없음 (남이 쓴 한줄평 수정·삭제) |
+| 404 | 조회 대상 없음 (`/library/lookup`, `/review/closest`, 한줄평 수정·삭제·반응) |
 | 415 | `Content-Type`이 JSON이 아님 |
 | 429 | 인증코드 재발송 대기 시간 미경과 / 도서 직접 등록 하루 한도 초과 |
 | 502 | 외부 도서 API 오류 (재시도 후에도 실패, 응답 해석 불가) |
@@ -321,6 +322,8 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 | Method | Path | 요청 | 응답 |
 | --- | --- | --- | --- |
 | POST | `/api/review` | `{ bookId, page, content }` | `200 ReviewDto` |
+| PATCH | `/api/review/{reviewId}` | `{ page, content }` | `200 ReviewDto` / `403` / `404` |
+| DELETE | `/api/review/{reviewId}` | - | `204` / `403` / `404` |
 | GET | `/api/review/near?bookId=&currentPage=&take=5` | - | `200 ReviewDto[]` |
 | GET | `/api/review/closest?bookId=&currentPage=` | - | `200 ReviewDto` / `404` |
 | GET | `/api/review/timeline?bookId=&currentPage=` | - | `200 ReviewDto[]` (개수 제한 없음) |
@@ -332,6 +335,17 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 - 조회: 같은 책에서 `page <= currentPage`인 한줄평만, **페이지 내림차순 → 작성 최신순**.
 - `take`가 0 이하면 5로 처리.
 - 작성: 내 책장에 있는 책만, `1 <= page <= 내 currentPage`, `totalPages`가 있으면 그 이하.
+
+### 5.0 한줄평 수정 · 삭제
+
+- **작성자 본인만** 할 수 있다. 남이 쓴 한줄평이면 `403 { message: "내가 쓴 한줄평만 수정할 수 있습니다." }` (삭제는 "삭제할 수 있습니다.").
+- 없는 한줄평이면 `404 { message: "한줄평을 찾을 수 없습니다." }`.
+- 수정: `page`와 `content`를 함께 보낸다 (책은 바꿀 수 없음). 내용은 앞뒤 공백을 지우고 저장하며 빈 내용은 `400`.
+  - 페이지를 **바꾸면** 작성과 같은 규칙으로 검증한다 (내 책장에 있는 책, `1 <= page <= 내 currentPage`, `totalPages` 이하).
+  - 페이지를 그대로 두면 페이지 검증을 하지 않는다. 책장에서 책을 뺀 뒤에도 내용은 고칠 수 있다.
+  - 작성 시각(`createdAt`)은 바뀌지 않는다.
+- 삭제: 그 한줄평에 달린 좋아요·공감 기록(`ReviewReactions`)도 함께 지워진다 (FK `ON DELETE CASCADE`).
+- 웹: 책 상세의 한줄평 목록에서는 내가 쓴 것에만, 감상 기록 화면에서는 모든 카드에 `수정`/`삭제` 버튼이 보인다. 삭제는 확인창을 거친다.
 
 주요 오류 (모두 `400 { message }`)
 - 한줄평 내용을 입력해주세요. / 페이지는 1 이상이어야 합니다.

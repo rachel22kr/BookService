@@ -107,6 +107,16 @@ export const swaggerDocument = {
     "/api/Review": {
       post: { tags: ["Review"], requestBody: json(ref("CreateReviewDto")), responses: ok(ref("ReviewDto")) },
     },
+    "/api/Review/{reviewId}": {
+      patch: {
+        tags: ["Review"], description: "한줄평 수정 (작성자만, 남의 한줄평은 403). 페이지를 바꾸면 작성과 같은 검증",
+        parameters: [reactionPath[0]], requestBody: json(ref("UpdateReviewDto")), responses: ok(ref("ReviewDto")),
+      },
+      delete: {
+        tags: ["Review"], description: "한줄평 삭제 (작성자만, 남의 한줄평은 403). 달린 반응도 함께 삭제",
+        parameters: [reactionPath[0]], responses: { 204: { description: "No Content" } },
+      },
+    },
     "/api/Review/near": {
       get: {
         tags: ["Review"],
@@ -199,6 +209,7 @@ export const swaggerDocument = {
         },
       },
       CreateReviewDto: { type: "object", properties: { bookId: int, page: int, content: str } },
+      UpdateReviewDto: { type: "object", properties: { page: int, content: str } },
       ReviewDto: {
         type: "object",
         properties: {

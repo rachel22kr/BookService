@@ -50,7 +50,7 @@ export default function App() {
           <Shelf {...shared} searchBooks={() => setPage('search')} openBook={selected => { setBook(selected); setPage('reader'); }} />
           <LikedBooks {...shared} /></>}
         {page === 'search' && <Search {...shared} />}
-        {page === 'reader' && book && <Reader key={book.bookId} {...shared} book={book} setBook={forSession(setBook)} back={() => setPage('shelf')} />}
+        {page === 'reader' && book && <Reader key={book.bookId} {...shared} userId={session.user.id} book={book} setBook={forSession(setBook)} back={() => setPage('shelf')} />}
         {page === 'myreviews' && <MyReviews {...shared} />}
       </main></div>}
     {message && <div className={`toast show ${message.error ? 'error' : ''}`} role={message.error ? 'alert' : 'status'}>{message.text}</div>}
