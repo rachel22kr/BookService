@@ -2,7 +2,7 @@
 // They cannot verify visual layout or actual PostgreSQL/Aladin connectivity.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App.jsx';
 
@@ -183,6 +183,18 @@ describe('React migration', () => {
     const mineRequests = calls.filter(call => call.path === '/api/review/mine');
     expect(mineRequests).toHaveLength(2);
     expect(mineRequests[1].options.headers.Authorization).toBe('Bearer test-token');
+  });
+
+  it('mouse wheel over a focused page input releases focus so the browser cannot change the saved page', async () => {
+    session(); const actor = userEvent.setup(); render(<App />);
+    await actor.click(await screen.findByRole('button', { name: /테스트 도서/ }));
+    for (const input of [screen.getByLabelText('현재 읽고 있는 페이지'), screen.getByLabelText('페이지', { exact: true })]) {
+      input.focus();
+      expect(document.activeElement).toBe(input);
+      fireEvent.wheel(input, { deltaY: 100 });
+      expect(document.activeElement).not.toBe(input);
+    }
+    expect(screen.getByLabelText('현재 읽고 있는 페이지').value).toBe('10');
   });
 
   it('shows edit/delete only on my reviews, then edits and deletes after confirmation', async () => {

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Cover, Empty, Loading, Field, Heading, Review, ReviewEditForm, ReviewOwnerActions } from '../components/UI.jsx';
+import { Cover, Empty, Loading, Field, Heading, Review, ReviewEditForm, ReviewOwnerActions, blurOnWheel } from '../components/UI.jsx';
 import { useResource } from '../useResource.js';
 import { useReviewEditing } from '../useReviewEditing.js';
 import { progressOf, statusOf, READING_STATUS_LABELS } from '../readingProgress.js';
@@ -52,7 +52,7 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
       <div className="reader-progress-label"><span>{progress.current ?? '?'} / {progress.total ?? '?'} 페이지</span><span>{progress.percent !== null ? `${progress.percent}%` : '계산 불가'}</span></div>
       {progress.percent !== null ? <div className="progress" role="progressbar" aria-label={`${book.title} 독서 진행률`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent}><div className="progress-bar" style={{ width: `${progress.percent}%` }} /></div> : <p className="shelf-note">진행률 계산 불가 · 페이지 정보 없음</p>}
       <form className="page-control" onSubmit={saveProgress}><label htmlFor="current-page">현재 읽고 있는 페이지</label>
-        <div className="page-input-row"><input id="current-page" type="number" min="0" step="1" max={book.totalPages || undefined} required value={currentPage} onChange={e => setCurrentPage(e.target.value)} />
+        <div className="page-input-row"><input id="current-page" type="number" min="0" step="1" max={book.totalPages || undefined} required value={currentPage} onChange={e => setCurrentPage(e.target.value)} onWheel={blurOnWheel} />
           <span>/ {book.totalPages || '?'}</span></div>
         <button className="btn-secondary btn-sm" disabled={busy}>진행도 저장 + 한줄평 새로고침</button></form></div></div>
       <div className="book-information"><h2>책 정보</h2><dl><div><dt>저자</dt><dd>{book.author || '정보 없음'}</dd></div><div><dt>출판사</dt><dd>{book.publisher || '정보 없음'}</dd></div><div><dt>ISBN</dt><dd>{book.isbn13 || '정보 없음'}</dd></div><div><dt>총 페이지</dt><dd>{progress.total ?? '정보 없음'}</dd></div></dl></div></div>
