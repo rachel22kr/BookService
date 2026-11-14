@@ -11,6 +11,8 @@ const reply = (data, status = 200) => new Response(data === null ? null : JSON.s
 let release, reject, nextSession, loggedIn, calls;
 
 beforeEach(() => {
+  window.history.replaceState(null, '', '/#shelf');
+  sessionStorage.clear();
   localStorage.clear();
   localStorage.setItem('token', first.token);
   localStorage.setItem('user', JSON.stringify(first.user));
@@ -41,6 +43,7 @@ async function beginMutation(actor, kind = 'add') {
     await actor.click(await screen.findByRole('button', { name: /내 책장에 추가/ }));
   } else if (kind === 'remove') {
     await actor.click(screen.getByRole('button', { name: '제거' }));
+    await actor.click(screen.getByRole('button', { name: '책장에서 제거' }));
   } else {
     await actor.click(screen.getByRole('button', { name: /Session book/ }));
     await screen.findByText('현재 페이지 이하 한줄평이 없어요.');

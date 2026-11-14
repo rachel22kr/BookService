@@ -3,7 +3,7 @@ import { Cover, Empty, Loading, Field, Heading, Review } from '../components/UI.
 import { useResource } from '../useResource.js';
 import { progressOf, statusOf, READING_STATUS_LABELS } from '../readingProgress.js';
 
-export default function Reader({ api, book, setBook, refresh, notify, back }) {
+export default function Reader({ api, book, setBook, refresh, notify, back, backLabel = '← 책장으로' }) {
   const [currentPage, setCurrentPage] = useState(String(book.currentPage));
   const [page, setPage] = useState('');
   const [content, setContent] = useState('');
@@ -41,7 +41,7 @@ export default function Reader({ api, book, setBook, refresh, notify, back }) {
     finally { setBusy(false); }
   }
   return <section className="reader-page"><div className="sr-only"><Heading title={book.title} /></div>
-    <button className="back-button" onClick={back}>← 책장으로</button>
+    <button className="back-button" onClick={back}>{backLabel}</button>
     <div className="reader"><div className="reader-left"><div className="reader-cover-block">
       <Cover className="reader-cover" src={book.cover} title={book.title} />
       <div className="reader-summary"><div className="reader-title">{book.title}</div><div className="reader-author">{book.author}</div>

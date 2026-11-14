@@ -1,58 +1,120 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createApi, readSession, saveSession } from './api.js';
 import Auth from './pages/Auth.jsx';
 import Shelf from './pages/Shelf.jsx';
-import LikedBooks from './pages/LikedBooks.jsx';
 import Search from './pages/Search.jsx';
 import Reader from './pages/Reader.jsx';
 import MyReviews from './pages/MyReviews.jsx';
+import Home from './pages/Home.jsx';
+import BookPreview from './pages/BookPreview.jsx';
 
+const pages = ['home', 'search', 'shelf', 'myreviews', 'auth'];
+function savedNavigation() {
+  try { return JSON.parse(sessionStorage.getItem('bookmarked.navigation') || 'null'); } catch { return null; }
+}
+function publicBook(book) {
+  if (!book) return null;
+  const { bookId, isbn13, title, author, cover, totalPages, publisher, bookTitle } = book;
+  return { bookId, isbn13, title, author, cover, totalPages, publisher, bookTitle };
+}
+function initialPage() {
+  if (/[?&](code|error)=/.test(location.search)) return 'auth';
+  const value = location.hash.slice(1);
+  if (value === 'reader' && window.history.state?.book) return 'reader';
+  return pages.includes(value) ? value : 'home';
+}
 export default function App() {
   const [session, setSession] = useState(readSession);
   const sessionVersion = useRef(0);
   const version = sessionVersion.current;
   const isCurrent = useCallback(() => sessionVersion.current === version, [version]);
-  const [page, setPage] = useState('shelf');
-  const [book, setBook] = useState(null);
+  const [page, setPage] = useState(initialPage);
+  const pageRef = useRef(page); pageRef.current = page;
+  const origin = useRef(window.history.state?.origin || savedNavigation()?.origin || 'home');
+  const returnTo = useRef(sessionStorage.getItem('bookmarked.returnTo') || 'home');
+  const searchCache = useRef(savedNavigation()?.search || {});
+  const screenCache = useRef({ shelf: {}, reviews: {} });
+  const [book, setBook] = useState(window.history.state?.book || savedNavigation()?.book || null);
+  const bookRef = useRef(book); bookRef.current = book;
   const [revision, setRevision] = useState(0);
   const [message, setMessage] = useState(null);
   const notify = useCallback((text, error = false) => setMessage({ text, error }), []);
+  const navigate = useCallback((next, selected, from) => {
+    setPage(next);
+    window.history.pushState(next === 'reader' ? { book: publicBook(selected), origin: from } : null, '', `#${next}`);
+  }, []);
+  useEffect(() => {
+    const sync = () => {
+      if (window.history.state?.book) {
+        setBook(window.history.state.book);
+        origin.current = window.history.state.origin || 'home';
+      }
+      setPage(initialPage());
+    };
+    window.addEventListener('popstate', sync);
+    window.addEventListener('hashchange', sync);
+    return () => { window.removeEventListener('popstate', sync); window.removeEventListener('hashchange', sync); };
+  }, []);
   useEffect(() => {
     if (!message) return;
     const timer = setTimeout(() => setMessage(null), 2500);
     return () => clearTimeout(timer);
   }, [message]);
+  const requireLogin = useCallback(() => {
+    returnTo.current = pageRef.current === 'auth' ? 'home' : pageRef.current;
+    sessionStorage.setItem('bookmarked.returnTo', returnTo.current);
+    sessionStorage.setItem('bookmarked.navigation', JSON.stringify({ book: publicBook(bookRef.current), origin: origin.current, search: searchCache.current }));
+    navigate('auth');
+  }, [navigate]);
   const changeSession = useCallback(next => {
-    // A new login is a new session even if the server returns the same JWT.
     sessionVersion.current += 1;
-    saveSession(next); setSession(next); setPage('shelf'); setBook(null); setRevision(0); setMessage(null);
-  }, []);
+    saveSession(next); setSession(next); setRevision(0); setMessage(null);
+    if (next) {
+      const target = returnTo.current;
+      const selected = bookRef.current;
+      sessionStorage.removeItem('bookmarked.returnTo');
+      sessionStorage.removeItem('bookmarked.navigation');
+      if (target === 'reader' && selected) {
+        setBook(publicBook(selected));
+        navigate('reader', selected, origin.current);
+      } else navigate(pages.includes(target) && target !== 'auth' ? target : 'home');
+    } else {
+      setBook(null); searchCache.current = {};
+      screenCache.current = { shelf: {}, reviews: {} };
+      returnTo.current = 'shelf';
+      sessionStorage.removeItem('bookmarked.returnTo');
+      sessionStorage.removeItem('bookmarked.navigation');
+      navigate('auth');
+    }
+  }, [navigate]);
   const expired = useCallback(() => {
     if (!isCurrent()) return;
-    changeSession(null); notify('로그인이 만료되었습니다. 다시 로그인해주세요.', true);
+    const target = pageRef.current === 'reader' ? origin.current : pageRef.current;
+    const cached = searchCache.current;
+    changeSession(null);
+    searchCache.current = cached;
+    returnTo.current = target;
+    sessionStorage.setItem('bookmarked.returnTo', target);
+    notify('로그인이 만료되었습니다. 다시 로그인해주세요.', true);
   }, [changeSession, notify, isCurrent]);
   const api = useMemo(() => createApi(session?.token, expired, isCurrent), [session?.token, expired, isCurrent]);
-  const refresh = () => setRevision(value => value + 1);
-  // Mutation callbacks can outlive the screen and login that created them.
   const forSession = callback => (...args) => { if (isCurrent()) callback(...args); };
-  const shared = { api, revision, refresh: forSession(refresh), notify: forSession(notify) };
-  return <>{!session ? <Auth api={api} onLogin={changeSession} /> :
-    <div className="app show"><header className="app-header"><div className="brand">Sync</div>
-      <nav className="nav" aria-label="메인 메뉴">{[['shelf', '내 책장'], ['search', '책 검색'], ['myreviews', '감상 기록']].map(([key, label]) =>
-        <button key={key} className={`nav-item ${(page === key || key === 'shelf' && page === 'reader') ? 'active' : ''}`}
-          aria-current={(page === key || key === 'shelf' && page === 'reader') ? 'page' : undefined} onClick={() => setPage(key)}>{label}</button>)}
-      </nav>
-      <div className="account"><span className="avatar" aria-hidden="true">{session.user.name.slice(0, 1)}</span>
-        <span className="account-name" title={session.user.email}>{session.user.name}</span>
-        <button className="logout" onClick={() => changeSession(null)}>로그아웃</button></div></header>
-      <main className="main" key={session.user.id}>
-        {page === 'shelf' && <>
-          <Shelf {...shared} searchBooks={() => setPage('search')} openBook={selected => { setBook(selected); setPage('reader'); }} />
-          <LikedBooks {...shared} /></>}
-        {page === 'search' && <Search {...shared} />}
-        {page === 'reader' && book && <Reader key={book.bookId} {...shared} book={book} setBook={forSession(setBook)} back={() => setPage('shelf')} />}
-        {page === 'myreviews' && <MyReviews {...shared} />}
-      </main></div>}
+  const openBook = selected => { origin.current = page; setBook(selected); navigate('reader', selected, page); };
+  const shared = { api, revision, refresh: forSession(() => setRevision(value => value + 1)), notify: forSession(notify), authenticated: !!session, requireLogin, openBook };
+  const privatePage = ['shelf', 'myreviews'].includes(page);
+  return <><div className="app show v4"><header className="app-header"><button className="brand" onClick={() => navigate('home')} aria-label="BookMarked 홈"><span className="brand-mark" aria-hidden="true" />Book<span>Marked</span></button>
+    <nav className="nav" aria-label="메인 메뉴">{[['home', '홈'], ['search', '책 검색'], ['shelf', '내 책장'], ['myreviews', '감상 기록']].map(([key, label]) =>
+      <button key={key} className={`nav-item ${page === key ? 'active' : ''}`} aria-current={page === key ? 'page' : undefined} onClick={() => navigate(key)}>{label}</button>)}</nav>
+    <div className="account">{session ? <><span className="avatar" aria-hidden="true">{session.user.name.slice(0, 1)}</span><span className="account-name" title={session.user.email}>{session.user.name} 님</span><button className="logout" onClick={() => changeSession(null)}>로그아웃</button></> : <a href="#auth" onClick={event => { event.preventDefault(); requireLogin(); }}>로그인 / 회원가입</a>}</div></header>
+    <main className="main" key={session ? `${session.user.id}-${version}` : 'guest'}>
+      {page === 'auth' ? <Auth api={api} onLogin={changeSession} /> : privatePage && !session ? <div className="login-prompt"><h1>{page === 'shelf' ? '내 책장' : '감상 기록'}</h1><p>로그인하고 나만의 독서를 이어가세요.</p><button className="btn-primary" onClick={requireLogin}>로그인</button></div> : <>
+        {page === 'home' && <Home {...shared} searchBooks={() => navigate('search')} showShelf={() => navigate('shelf')} />}
+        {page === 'shelf' && <Shelf {...shared} cache={screenCache.current.shelf} searchBooks={() => navigate('search')} />}
+        {page === 'search' && <Search {...shared} cache={searchCache.current} />}
+        {page === 'reader' && book && <BookPreview {...shared} book={book} back={() => navigate(origin.current)} reader={owned => <Reader key={owned.bookId} {...shared} book={owned} setBook={forSession(setBook)} backLabel={{ search: '← 검색 결과로', home: '← 홈으로', myreviews: '← 감상 기록으로' }[origin.current]} back={() => navigate(origin.current)} />} />}
+        {page === 'myreviews' && <MyReviews {...shared} cache={screenCache.current.reviews} />}
+      </>}
+    </main><footer className="site-footer"><strong>BookMarked</strong><span>책을 찾고, 읽고, 기록하는 곳</span></footer></div>
     {message && <div className={`toast show ${message.error ? 'error' : ''}`} role={message.error ? 'alert' : 'status'}>{message.text}</div>}
   </>;
 }

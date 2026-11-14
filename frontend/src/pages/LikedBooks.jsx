@@ -3,7 +3,7 @@ import { Cover, Empty, Loading } from '../components/UI.jsx';
 import { useResource } from '../useResource.js';
 
 // 읽고 싶은 책(좋아요한 책). 책장(최대 3권)과 별개 목록이라 서버가 준 inShelf로 책장 보유 여부를 함께 보여준다.
-export default function LikedBooks({ api, revision, refresh, notify }) {
+export default function LikedBooks({ api, revision, refresh, notify, openBook }) {
   const likes = useResource(signal => api.likes(signal), [api, revision]);
   const [busy, setBusy] = useState(null);
   async function run(bookId, request, success) {
@@ -21,9 +21,10 @@ export default function LikedBooks({ api, revision, refresh, notify }) {
         return (
         <article key={book.bookId} className="book-card liked-card">
           <Cover className="book-cover" src={book.cover} title={book.title} />
-          <div className="book-info"><div className="book-title">{book.title}</div><div className="book-author">{book.author}</div>
+          <div className="book-info"><button className="book-title title-link" onClick={() => openBook?.(book)}>{book.title}</button><div className="book-author">{book.author}</div>
             <div className="book-pub">{book.publisher}</div>
             <div className="book-actions liked-actions">
+              {openBook && <button className="btn-secondary btn-sm" onClick={() => openBook(book)}>상세 보기</button>}
               <button className={`btn-secondary btn-sm${inShelf ? ' book-registered' : ''}`}
                 disabled={busy !== null || inShelf || !book.isbn13}
                 onClick={() => run(book.bookId, () => api.add(book.isbn13), '책장에 추가됨')}>

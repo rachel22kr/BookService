@@ -21,6 +21,8 @@ function session() {
 }
 
 beforeEach(() => {
+  window.history.replaceState(null, '', '/#shelf');
+  sessionStorage.clear();
   localStorage.clear();
   current = { ...book }; reviews = []; shelf = [current]; calls = []; failShelf = false; delaySearch = null;
   vi.stubGlobal('fetch', vi.fn(async (path, options = {}) => {
@@ -70,6 +72,7 @@ describe('React migration', () => {
     await actor.type(screen.getByRole('textbox', { name: '책 제목' }), '검색{Enter}');
     expect((await screen.findByRole('button', { name: '✓ 내 책장에 있음' })).disabled).toBe(true);
     view.unmount();
+    window.history.replaceState(null, '', '/#shelf');
     render(<App />);
     await screen.findByText(book.title);
     await actor.click(screen.getByRole('button', { name: '책 검색' }));
@@ -90,6 +93,8 @@ describe('React migration', () => {
   });
 
   it('validates signup, stores the existing auth contract, restores login, and logs out', async () => {
+    window.history.replaceState(null, '', '/#auth');
+    sessionStorage.setItem('bookmarked.returnTo', 'shelf');
     const actor = userEvent.setup();
     const view = render(<App />);
     await actor.click(screen.getByRole('button', { name: '회원가입' }));
@@ -136,13 +141,12 @@ describe('React migration', () => {
     expect(calls.find(call => call.options.method === 'POST').body).toEqual({ isbn13: '9780000000000' });
     await actor.click(screen.getByRole('button', { name: '내 책장', exact: true }));
     await screen.findByText(book.title);
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     await actor.click(screen.getByRole('button', { name: '제거' }));
+    await actor.click(screen.getByRole('button', { name: '취소' }));
     expect(calls.some(call => call.options.method === 'DELETE')).toBe(false);
-    confirm.mockReturnValue(true);
     await actor.click(screen.getByRole('button', { name: '제거' }));
+    await actor.click(screen.getByRole('button', { name: '책장에서 제거' }));
     await screen.findByText(/아직 등록한 책이 없어요/);
-    confirm.mockRestore();
   });
 
   it('uses saved progress for spoiler limits and refreshes nearby reviews, shelf, and my reviews', async () => {
@@ -178,10 +182,11 @@ describe('React migration', () => {
   });
 
   it('recovers from corrupt persisted data and expires a rejected token', async () => {
+    window.history.replaceState(null, '', '/#auth');
     localStorage.setItem('user', '{invalid'); localStorage.setItem('token', 'old');
     const view = render(<App />);
     expect(screen.getByLabelText('이메일')).toBeTruthy();
-    view.unmount(); session(); failShelf = true; render(<App />);
+    view.unmount(); session(); failShelf = true; window.history.replaceState(null, '', '/#shelf'); render(<App />);
     await screen.findByLabelText('이메일');
     expect(localStorage.getItem('token')).toBeNull();
     expect(screen.getByText('로그인이 만료되었습니다. 다시 로그인해주세요.')).toBeTruthy();
