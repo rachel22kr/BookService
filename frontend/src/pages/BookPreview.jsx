@@ -11,19 +11,43 @@ export default function BookPreview({ book, reader, ...props }) {
 function Preview({ book, reader, api, authenticated, revision, back, ...props }) {
   const [added, setAdded] = useState(null);
   const shelf = useResource(signal => authenticated ? api.shelf(signal) : Promise.resolve([]), [api, revision, authenticated]);
+  const isbn = book.isbn13?.trim();
   const details = useResource(async signal => {
-    if (book.isbn13) return api.lookup(book.isbn13, signal);
+    if (isbn) return api.lookup(isbn, signal);
     if (book.title) return book;
     // Reviews retain a book ID even after shelf removal. The public DB list supports only keyword search.
     const catalog = await api.catalog(book.bookTitle, signal);
     const match = catalog.find(item => item.id === book.bookId);
     return match ? { ...match, title: match.title, bookId: match.id } : { title: book.bookTitle };
-  }, [api, book.bookId, book.isbn13, book.bookTitle]);
-  const owned = added || shelf.data.find(item => book.bookId ? item.bookId === book.bookId : item.isbn13?.trim() === book.isbn13?.trim());
+  }, [api, book.bookId, isbn, book.bookTitle]);
+  const owned = added || shelf.data.find(item => book.bookId ? item.bookId === book.bookId : isbn && item.isbn13?.trim() === isbn);
   if (owned) return reader(owned);
-  const info = details.data;
-  return <section className="book-preview"><button className="back-button" onClick={back}>← 이전 화면으로</button>{details.loading ? <Loading /> : details.error ? <><Heading title={book.title || book.bookTitle} /><Empty error onRetry={details.retry}>{details.error}</Empty></> : <><Heading title={info.title} /><div className="preview-information"><Cover className="reader-cover" src={info.cover || book.cover} title={info.title} /><div><p>{info.author || '저자 정보 없음'}</p><p>{info.publisher || '출판사 정보 없음'}</p><p>{info.totalPages > 0 ? `${info.totalPages}쪽` : '전체 페이지 정보 없음'}</p><p>{info.genre || ''}</p><p>ISBN {info.isbn13 || book.isbn13 || '정보 없음'}</p><AddShelfButton {...props} api={api} authenticated={authenticated} book={{ ...info, isbn13: info.isbn13 || book.isbn13 }} owned={false} blocked={shelf.loading || !!shelf.error} onAdded={setAdded} /><p className="shelf-note">책장에 담으면 진행률과 기존 한줄평 화면을 이용할 수 있어요.</p></div></div></>}
+  const info = details.loading || details.error ? book : details.data;
+  const title = info.title || book.title || book.bookTitle || '책 정보';
+  const pages = info.totalPages > 0 ? info.totalPages : book.totalPages;
+  const genre = info.genre || book.genre;
+  const detailIsbn = info.isbn13?.trim() || isbn;
+  return <section className="book-preview">
+    <button className="back-button" onClick={back}>← 이전 화면으로</button>
+    <Heading title={title} />
+    <div className="preview-information">
+      <Cover className="reader-cover" src={info.cover || book.cover} title={title} />
+      <div>
+        <dl className="preview-metadata">
+          <div><dt>저자</dt><dd>{info.author || book.author || '정보 없음'}</dd></div>
+          <div><dt>출판사</dt><dd>{info.publisher || book.publisher || '정보 없음'}</dd></div>
+          <div><dt>전체 페이지</dt><dd>{pages > 0 ? `${pages}쪽` : '정보 없음'}</dd></div>
+          {genre && <div><dt>장르</dt><dd>{genre}</dd></div>}
+          <div><dt>ISBN</dt><dd>{detailIsbn || '정보 없음'}</dd></div>
+        </dl>
+        <AddShelfButton {...props} api={api} authenticated={authenticated} book={{ isbn13: detailIsbn }}
+          owned={false} blocked={shelf.loading || !!shelf.error} onAdded={setAdded} />
+        {detailIsbn && <p className="shelf-note">책장에 담으면 진행률과 기존 한줄평 화면을 이용할 수 있어요.</p>}
+      </div>
+    </div>
+    {details.loading && <Loading>추가 책 정보를 불러오는 중이에요…</Loading>}
+    {details.error && <Empty error onRetry={details.retry}>추가 책 정보를 불러오지 못했어요. {details.error}</Empty>}
     {shelf.error && <Empty error onRetry={shelf.retry}>{shelf.error}</Empty>}
-    {!details.loading && !details.error && !info.isbn13 && !book.isbn13 && <Empty>도서 식별 정보가 부족해 여기서 담을 수 없어요. 책 검색에서 찾아 담아주세요.</Empty>}
+    {!details.loading && !detailIsbn && <Empty>도서 식별 정보가 부족해 여기서 담을 수 없어요. 책 검색에서 찾아 담아주세요.</Empty>}
   </section>;
 }

@@ -1,6 +1,7 @@
 import { Cover, Empty, Loading, Heading, formatDate, ReviewEditForm, ReviewOwnerActions } from '../components/UI.jsx';
 import { useResource } from '../useResource.js';
 import { useReviewEditing } from '../useReviewEditing.js';
+import ReviewReactions from '../components/ReviewReactions.jsx';
 import { dateParts, parseTimestamp, REVIEW_TIME_ZONE } from '../dates.js';
 import { useEffect, useState } from 'react';
 
@@ -35,6 +36,7 @@ export default function MyReviews({ api, revision, refresh, notify, openBook, ca
         <div className="body"><button className="book-name title-link" onClick={() => openBook?.({ bookId: review.bookId, bookTitle: review.bookTitle, cover: review.cover })}>{review.bookTitle} · {review.page}p</button>
           {editing.editingId === review.id ? <ReviewEditForm review={review} editing={editing} /> : <>
           <div className="review-content">{review.content}</div><div className="review-meta">{timestamp === null ? '날짜 정보 없음' : <time dateTime={new Date(timestamp).toISOString()}>{formatDate(review.createdAt, { timeZone: REVIEW_TIME_ZONE, includeYear: true })}</time>}</div>
+          <ReviewReactions review={review} />
           <ReviewOwnerActions review={review} editing={editing} /></>}</div></article>)}</div></section>)}</div></div>}
   </section>;
 }

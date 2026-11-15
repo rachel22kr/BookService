@@ -9,9 +9,10 @@ import {
 } from "../../Common/Http/Errors";
 
 // 회원가입 전 이메일 인증 (6자리 코드)
-// 코드는 해시로만 저장, 10분 만료, 5회 틀리면 무효, 재발송은 60초에 한 번
+// 코드는 해시로만 저장, 5분 만료, 5회 틀리면 무효, 재발송은 60초에 한 번
 
-const CODE_TTL_MS = 10 * 60 * 1000;
+const CODE_TTL_MINUTES = 5;
+const CODE_TTL_MS = CODE_TTL_MINUTES * 60 * 1000;
 const RESEND_COOLDOWN_MS = 60 * 1000;
 const MAX_ATTEMPTS = 5;
 const VERIFIED_TTL_MS = 30 * 60 * 1000; // 인증 후 이 시간 안에 가입해야 함
@@ -70,10 +71,10 @@ export class EmailVerificationService {
       await this.emailSender.send({
         to: email,
         subject: "[Sync] 이메일 인증코드",
-        text: `Sync 회원가입 인증코드: ${code}\n\n10분 안에 입력해주세요. 본인이 요청하지 않았다면 이 메일을 무시하세요.`,
+        text: `Sync 회원가입 인증코드: ${code}\n\n${CODE_TTL_MINUTES}분 안에 입력해주세요. 본인이 요청하지 않았다면 이 메일을 무시하세요.`,
         html: `<p>Sync 회원가입 인증코드입니다.</p>
 <p style="font-size:24px;font-weight:bold;letter-spacing:4px">${code}</p>
-<p>10분 안에 입력해주세요. 본인이 요청하지 않았다면 이 메일을 무시하세요.</p>`,
+<p>${CODE_TTL_MINUTES}분 안에 입력해주세요. 본인이 요청하지 않았다면 이 메일을 무시하세요.</p>`,
       });
     } catch (err) {
       // 발송 실패 시 재발송 대기 없이 바로 다시 요청할 수 있게 함

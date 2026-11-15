@@ -65,6 +65,28 @@ export function ReviewController(reviewService: IReviewService, authorize: Reque
     }
   }));
 
+  router.get("/spoilers", authorize, action(async (req, res) => {
+    const { bookId } = bindQuery<{ bookId: number }>(req, { bookId: "int" }, { bookId: 0 });
+    if (bookId < 1) return res.status(400).json({ message: "책을 선택해주세요." });
+    try {
+      return res.json(await reviewService.getSpoilerPreviews(getUserId(req), bookId));
+    } catch (ex) {
+      return res.status(400).json({ message: errorMessage(ex) });
+    }
+  }));
+
+  router.post("/:reviewId(\\d+)/reveal", authorize, action(async (req, res) => {
+    if (req.body?.confirmed !== true)
+      return res.status(400).json({ message: "스포일러 열람을 확인해주세요." });
+    try {
+      const review = await reviewService.revealReview(getUserId(req), Number(req.params.reviewId));
+      if (!review) return res.status(404).json({ message: "한줄평을 찾을 수 없습니다." });
+      return res.set("Cache-Control", "no-store").json(review);
+    } catch (ex) {
+      return res.status(400).json({ message: errorMessage(ex) });
+    }
+  }));
+
   router.get("/closest", authorize, action(async (req, res) => {
     const query = bindQuery<ReviewQueryDto>(req, ReviewQueryDtoSchema, ReviewQueryDtoDefaults);
     try {

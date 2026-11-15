@@ -18,6 +18,9 @@ export interface IReviewService {
   // 현재 페이지 이하 + 가까운 페이지 순 N개 (요구사항: 5개)
   getNearbyReviews(userId: number, query: ReviewQueryDto, take: number): Promise<ReviewDto[]>;
 
+  getSpoilerPreviews(userId: number, bookId: number): Promise<Pick<ReviewDto, "id" | "page">[]>;
+  revealReview(userId: number, reviewId: number): Promise<ReviewDto | null>;
+
   // 현재 페이지 기준 가장 가까운 한줄평 1개
   getClosestReview(userId: number, query: ReviewQueryDto): Promise<ReviewDto | null>;
 

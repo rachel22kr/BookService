@@ -3,6 +3,7 @@ import { Cover, Empty, Loading, Heading } from '../components/UI.jsx';
 import { useResource } from '../useResource.js';
 import ManualBookForm from '../components/ManualBookForm.jsx';
 import { addShelfBook } from '../components/AddShelfButton.jsx';
+import BookLikeButton from '../components/BookLikeButton.jsx';
 
 export default function Search({ api, revision, notify, refresh, authenticated = true, requireLogin, openBook, cache }) {
   const shelf = useResource(signal => authenticated ? api.shelf(signal) : Promise.resolve([]), [api, revision, authenticated]);
@@ -108,8 +109,13 @@ export default function Search({ api, revision, notify, refresh, authenticated =
     } finally { if (!controller.signal.aborted) setLiking(null); }
   }
   return <section className="search-page"><Heading title="책 검색">책 제목으로 다음에 읽을 책을 찾아보세요.</Heading>
-    <form className="search-bar" onSubmit={search}><div className="search-input"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 4 4" /></svg><input aria-label="책 제목" placeholder="책 제목을 입력하세요" value={keyword} onChange={e => { setKeyword(e.target.value); setValidation(''); }} required /></div>
-      <button>검색</button></form>
+    <form className="search-bar" role="search" onSubmit={search}>
+      <div className="search-input">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 4 4" /></svg>
+        <input aria-label="책 제목" placeholder="책 제목을 입력하세요" value={keyword} onChange={e => { setKeyword(e.target.value); setValidation(''); }} required />
+      </div>
+      <button type="submit">검색</button>
+    </form>
     {validation && <Empty error>{validation}</Empty>}
     {shelf.error && <Empty error onRetry={shelf.retry}>책장 보유 여부를 확인하지 못했어요. {shelf.error}</Empty>}
     {likes.error && <Empty error onRetry={likes.retry}>읽고 싶은 책 목록을 확인하지 못했어요. {likes.error}</Empty>}
@@ -120,18 +126,22 @@ export default function Search({ api, revision, notify, refresh, authenticated =
         const result = addResults[isbn13];
         const isRegistered = owned.has(isbn13) || result?.registered;
         const liked = likedIds.has(isbn13);
+        const shelfBook = isbn13 && shelf.data.find(item => item.isbn13?.trim() === isbn13);
+        const showDetails = () => openBook?.(shelfBook || book);
         return (
         <article className="book-card" key={`${book.isbn13}-${index}`}><Cover className="book-cover" src={book.cover} title={book.title} />
-          {isbn13 && <button type="button" className={`like-toggle search-like${liked ? ' liked' : ''}`} aria-pressed={liked}
-            aria-label={liked ? `${book.title} 좋아요 취소` : `${book.title} 읽고 싶은 책에 담기`}
-            disabled={liking !== null || likes.loading || !!likes.error} onClick={() => toggleLike(isbn13)}>{liked ? '♥' : '♡'}</button>}
-          <div className="book-info"><button className="book-title title-link" onClick={() => openBook?.(shelf.data.find(item => item.isbn13?.trim() === isbn13) || book)}>{book.title}</button><div className="book-author">{book.author}</div>
+          {isbn13 && <BookLikeButton className="search-like" title={book.title} pressed={liked}
+            disabled={liking !== null || likes.loading || !!likes.error} onClick={() => toggleLike(isbn13)} />}
+          <div className="book-info"><button className="book-title title-link" onClick={showDetails}>{book.title}</button><div className="book-author">{book.author}</div>
             <div className="book-pub">{book.publisher}</div><div className="book-actions">
-              <button className={`btn-secondary btn-sm${isRegistered ? ' book-registered' : ''}`} disabled={adding !== null || !isbn13 || isRegistered || shelf.loading || !!shelf.error} onClick={() => add(isbn13)}>
-                {!authenticated ? '로그인하고 담기' : adding === isbn13 ? '추가 중…' : isRegistered ? '✓ 내 책장에 있음' : isbn13 && shelf.loading ? '책장 확인 중…' : isbn13 && shelf.error ? '보유 여부 확인 필요' : '+ 내 책장에 추가'}</button>
-              {openBook && <button className="btn-secondary btn-sm" onClick={() => openBook(shelf.data.find(item => item.isbn13?.trim() === isbn13) || book)}>상세 보기</button>}
+              <p className="book-add-result book-add-feedback" role="status">{result && !result.error ? result.message : ''}</p>
+              <div className="book-action-buttons">
+                <button className={`btn-secondary btn-sm${isRegistered ? ' book-registered' : ''}`} disabled={adding !== null || !isbn13 || isRegistered || shelf.loading || !!shelf.error} onClick={() => add(isbn13)}>
+                  {!authenticated ? '로그인하고 담기' : adding === isbn13 ? '추가 중…' : isRegistered ? '✓ 내 책장에 있음' : isbn13 && shelf.loading ? '책장 확인 중…' : isbn13 && shelf.error ? '보유 여부 확인 필요' : '+ 내 책장에 추가'}</button>
+                {openBook && <button className="btn-secondary btn-sm" onClick={showDetails}>상세 보기</button>}
+              </div>
               {!isbn13 && <p className="book-add-result">ISBN 정보가 없어 추가할 수 없어요.</p>}
-              {result && <p className={`book-add-result${result.error ? ' book-add-error' : ''}`} role={result.error ? 'alert' : 'status'}>{result.message}</p>}
+              {result?.error && <p className="book-add-result book-add-error" role="alert">{result.message}</p>}
             </div></div></article>);
       })}</div>
     {authenticated && state.searched && !state.loading && (manualOpen

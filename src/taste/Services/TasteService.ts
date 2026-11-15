@@ -1,5 +1,6 @@
 import { AppDbContext } from "../../Data/AppDbContext";
 import { BadHttpRequestError } from "../../Common/Http/Errors";
+import { BOOK_GENRES } from "../../books/Genre";
 import {
   GenreOptionDto, MAX_GENRE_LENGTH, MAX_PREFERRED_GENRES, RecommendationDto, TasteProfileDto,
 } from "../Dtos/TasteDto";
@@ -44,10 +45,10 @@ export class TasteService {
     const result = await this.db.query<GenreOptionDto>(
       `SELECT "Genre" AS genre, COUNT(*)::int AS "bookCount" FROM "Books"
        WHERE "Genre" IS NOT NULL
-       GROUP BY "Genre"
-       ORDER BY "bookCount" DESC, "Genre"`
+       GROUP BY "Genre"`
     );
-    return result.rows;
+    const counts = new Map(result.rows.map(({ genre, bookCount }) => [genre, bookCount]));
+    return BOOK_GENRES.map(genre => ({ genre, bookCount: counts.get(genre) ?? 0 }));
   }
 
   async getProfile(userId: number): Promise<TasteProfileDto> {

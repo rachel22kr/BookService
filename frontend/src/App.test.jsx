@@ -31,7 +31,7 @@ beforeEach(() => {
     const method = options.method || 'GET';
     const reply = (data, status = 200) => new Response(data === null ? null : JSON.stringify(data), { status });
     if (path === '/api/auth/login' || path === '/api/auth/register') return reply({ accessToken: 'test-token', user });
-    if (path === '/api/auth/email/send-code') return reply({ message: '인증코드를 발송했습니다.', expiresInSeconds: 600 });
+    if (path === '/api/auth/email/send-code') return reply({ message: '인증코드를 발송했습니다.', expiresInSeconds: 300 });
     if (path === '/api/auth/email/verify') return reply({ message: '이메일 인증이 완료되었습니다.' });
     if (path === '/api/mybooks' && method === 'GET') return failShelf ? reply(null, 401) : reply(shelf);
     if (path === '/api/likes' && method === 'GET') return reply([]);
@@ -42,6 +42,7 @@ beforeEach(() => {
     if (path === '/api/mybooks' && method === 'POST') { shelf = [current]; return reply(current); }
     if (path === '/api/mybooks/12' && method === 'DELETE') { shelf = []; return reply(null, 204); }
     if (path.endsWith('/page')) { current = { ...current, currentPage: body.currentPage }; shelf = [current]; return reply(current); }
+    if (path.startsWith('/api/review/spoilers')) return reply([]);
     if (path.startsWith('/api/review/near')) {
       const page = Number(new URL(path, 'http://localhost').searchParams.get('currentPage'));
       return reply(reviews.filter(review => review.page <= page));
@@ -118,7 +119,7 @@ describe('React migration', () => {
     await actor.click(screen.getByRole('button', { name: '가입하기' }));
     expect(screen.getByRole('alert').textContent).toContain('이메일 인증');
     expect(calls).toHaveLength(0);
-    await actor.click(screen.getByRole('button', { name: '인증코드 받기' }));
+    await actor.click(screen.getByRole('button', { name: '인증코드 발송' }));
     await actor.type(await screen.findByLabelText('인증코드'), '123456');
     await actor.click(screen.getByRole('button', { name: '인증코드 확인' }));
     await screen.findByText('이메일 인증이 완료되었습니다.');

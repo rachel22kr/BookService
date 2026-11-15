@@ -7,15 +7,17 @@ import Reader from './pages/Reader.jsx';
 import MyReviews from './pages/MyReviews.jsx';
 import Home from './pages/Home.jsx';
 import BookPreview from './pages/BookPreview.jsx';
+import Profile from './pages/Profile.jsx';
 
-const pages = ['home', 'search', 'shelf', 'myreviews', 'auth'];
+const privatePages = { shelf: '내 책장', myreviews: '감상 기록', profile: '마이페이지' };
+const pages = ['home', 'search', 'auth', ...Object.keys(privatePages)];
 function savedNavigation() {
   try { return JSON.parse(sessionStorage.getItem('bookmarked.navigation') || 'null'); } catch { return null; }
 }
 function publicBook(book) {
   if (!book) return null;
-  const { bookId, isbn13, title, author, cover, totalPages, publisher, bookTitle } = book;
-  return { bookId, isbn13, title, author, cover, totalPages, publisher, bookTitle };
+  const { bookId, isbn13, title, author, cover, totalPages, publisher, genre, bookTitle } = book;
+  return { bookId, isbn13, title, author, cover, totalPages, publisher, genre, bookTitle };
 }
 function initialPage() {
   if (/[?&](code|error)=/.test(location.search)) return 'auth';
@@ -100,19 +102,25 @@ export default function App() {
   const api = useMemo(() => createApi(session?.token, expired, isCurrent), [session?.token, expired, isCurrent]);
   const forSession = callback => (...args) => { if (isCurrent()) callback(...args); };
   const openBook = selected => { origin.current = page; setBook(selected); navigate('reader', selected, page); };
+  const openShelfTab = tab => {
+    screenCache.current.shelf.tab = tab;
+    navigate('shelf');
+  };
   const shared = { api, revision, refresh: forSession(() => setRevision(value => value + 1)), notify: forSession(notify), authenticated: !!session, requireLogin, openBook };
-  const privatePage = ['shelf', 'myreviews'].includes(page);
+  const privateTitle = privatePages[page];
   return <><div className="app show v4"><header className="app-header"><button className="brand" onClick={() => navigate('home')} aria-label="BookMarked 홈"><span className="brand-mark" aria-hidden="true" />Book<span>Marked</span></button>
     <nav className="nav" aria-label="메인 메뉴">{[['home', '홈'], ['search', '책 검색'], ['shelf', '내 책장'], ['myreviews', '감상 기록']].map(([key, label]) =>
       <button key={key} className={`nav-item ${page === key ? 'active' : ''}`} aria-current={page === key ? 'page' : undefined} onClick={() => navigate(key)}>{label}</button>)}</nav>
-    <div className="account">{session ? <><span className="avatar" aria-hidden="true">{session.user.name.slice(0, 1)}</span><span className="account-name" title={session.user.email}>{session.user.name} 님</span><button className="logout" onClick={() => changeSession(null)}>로그아웃</button></> : <a href="#auth" onClick={event => { event.preventDefault(); requireLogin(); }}>로그인 / 회원가입</a>}</div></header>
+    <div className="account">{session ? <><span className="avatar" aria-hidden="true">{session.user.name.slice(0, 1)}</span><span className="account-name" title={session.user.email}>{session.user.name} 님</span><button className="account-profile" aria-current={page === 'profile' ? 'page' : undefined} onClick={() => navigate('profile')}>마이페이지</button><button className="logout" onClick={() => changeSession(null)}>로그아웃</button></> : <a href="#auth" onClick={event => { event.preventDefault(); requireLogin(); }}>로그인 / 회원가입</a>}</div></header>
     <main className="main" key={session ? `${session.user.id}-${version}` : 'guest'}>
-      {page === 'auth' ? <Auth api={api} onLogin={changeSession} /> : privatePage && !session ? <div className="login-prompt"><h1>{page === 'shelf' ? '내 책장' : '감상 기록'}</h1><p>로그인하고 나만의 독서를 이어가세요.</p><button className="btn-primary" onClick={requireLogin}>로그인</button></div> : <>
+      {page === 'auth' ? <Auth api={api} onLogin={changeSession} /> : privateTitle && !session ? <div className="login-prompt"><h1>{privateTitle}</h1><p>로그인하고 나만의 독서를 이어가세요.</p><button className="btn-primary" onClick={requireLogin}>로그인</button></div> : <>
         {page === 'home' && <Home {...shared} searchBooks={() => navigate('search')} showShelf={() => navigate('shelf')} />}
         {page === 'shelf' && <Shelf {...shared} cache={screenCache.current.shelf} searchBooks={() => navigate('search')} />}
         {page === 'search' && <Search {...shared} cache={searchCache.current} />}
         {page === 'reader' && book && <BookPreview {...shared} book={book} back={() => navigate(origin.current)} reader={owned => <Reader key={owned.bookId} {...shared} book={owned} userId={session?.user.id} setBook={forSession(setBook)} backLabel={{ search: '← 검색 결과로', home: '← 홈으로', myreviews: '← 감상 기록으로' }[origin.current]} back={() => navigate(origin.current)} />} />}
         {page === 'myreviews' && <MyReviews {...shared} cache={screenCache.current.reviews} />}
+        {page === 'profile' && <Profile {...shared} user={session.user} openShelfTab={openShelfTab}
+          showReviews={() => navigate('myreviews')} />}
       </>}
     </main><footer className="site-footer"><strong>BookMarked</strong><span>책을 찾고, 읽고, 기록하는 곳</span></footer></div>
     {message && <div className={`toast show ${message.error ? 'error' : ''}`} role={message.error ? 'alert' : 'status'}>{message.text}</div>}

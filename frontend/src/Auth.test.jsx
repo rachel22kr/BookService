@@ -1,17 +1,17 @@
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Auth from './pages/Auth.jsx';
 import { createApi } from './api.js';
 import { completeGoogleLogin, startGoogleLogin } from './oauth.js';
 
 beforeEach(() => { sessionStorage.clear(); window.history.replaceState(null, '', '/'); });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 function setup(overrides = {}) {
   const api = {
-    sendCode: vi.fn().mockResolvedValue({ message: '인증코드를 발송했습니다.' }),
+    sendCode: vi.fn().mockResolvedValue({ message: '인증코드를 발송했습니다.', expiresInSeconds: 300 }),
     verifyEmail: vi.fn().mockResolvedValue({ message: '이메일 인증이 완료되었습니다.' }),
     register: vi.fn().mockResolvedValue({ accessToken: 'fixture', user: { name: '독자' } }),
     login: vi.fn(), ...overrides,
@@ -24,26 +24,52 @@ function setup(overrides = {}) {
 it('shows send/verify server errors, retries and requires verification of the current email', async () => {
   const { actor, api } = setup({
     sendCode: vi.fn().mockRejectedValueOnce(new Error('60초 후에 다시 요청해주세요.')).mockResolvedValue({ message: '발송됨' }),
-    verifyEmail: vi.fn().mockRejectedValueOnce(new Error('인증코드가 만료되었습니다.')).mockResolvedValue({ message: '인증됨' }),
+    verifyEmail: vi.fn().mockRejectedValueOnce(new Error('인증코드가 올바르지 않습니다.')).mockResolvedValue({ message: '인증됨' }),
   });
   await actor.click(screen.getByRole('button', { name: '회원가입', exact: true }));
+  expect(screen.queryByRole('button', { name: '인증코드 발송' })).toBeNull();
+  expect(screen.queryByLabelText('인증코드')).toBeNull();
   await actor.type(screen.getByLabelText('이메일'), '  Reader@Example.invalid  ');
-  await actor.click(screen.getByRole('button', { name: '인증코드 받기' }));
+  await actor.click(screen.getByRole('button', { name: '인증코드 발송' }));
   await screen.findByText('60초 후에 다시 요청해주세요.');
-  await actor.click(screen.getByRole('button', { name: '인증코드 받기' }));
+  expect(screen.queryByLabelText('인증코드')).toBeNull();
+  await actor.click(screen.getByRole('button', { name: '인증코드 발송' }));
   await actor.type(await screen.findByLabelText('인증코드'), '123456');
   await actor.click(screen.getByRole('button', { name: '인증코드 확인' }));
-  await screen.findByText('인증코드가 만료되었습니다.');
+  await screen.findByText('인증코드가 올바르지 않습니다.');
   await actor.click(screen.getByRole('button', { name: '인증코드 확인' }));
   await screen.findByText('인증됨');
-  expect(screen.getByRole('button', { name: '인증코드 재발송' }).disabled).toBe(false);
+  expect(screen.queryByRole('button', { name: '인증코드 재발송' })).toBeNull();
+  expect(screen.queryByRole('timer')).toBeNull();
   expect(api.verifyEmail).toHaveBeenLastCalledWith('reader@example.invalid', '123456');
   await actor.clear(screen.getByLabelText('이메일'));
   await actor.type(screen.getByLabelText('이메일'), 'other@example.invalid');
   expect(screen.queryByRole('button', { name: '인증코드 재발송' })).toBeNull();
   expect(screen.queryByText('인증됨')).toBeNull();
-  expect(screen.getByRole('button', { name: '인증코드 받기' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '인증코드 발송' })).toBeTruthy();
   expect(api.register).not.toHaveBeenCalled();
+});
+
+it('counts down from the server lifetime and resets after a successful resend', async () => {
+  vi.useFakeTimers();
+  const { api } = setup();
+  fireEvent.click(screen.getByRole('button', { name: '회원가입', exact: true }));
+  fireEvent.change(screen.getByLabelText('이메일'), { target: { value: 'reader@example.invalid' } });
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: '인증코드 발송' })));
+  expect(screen.getByRole('timer').textContent).toBe('유효 시간 05:00');
+  fireEvent.change(screen.getByLabelText('인증코드'), { target: { value: '123456' } });
+  act(() => vi.advanceTimersByTime(1_000));
+  expect(screen.getByRole('timer').textContent).toBe('유효 시간 04:59');
+  act(() => vi.advanceTimersByTime(299_000));
+  expect(screen.getByRole('timer').textContent).toBe('유효 시간 00:00');
+  const confirm = screen.getByRole('button', { name: '인증코드 확인' });
+  expect(confirm.disabled).toBe(true);
+  fireEvent.click(confirm);
+  expect(api.verifyEmail).not.toHaveBeenCalled();
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: '인증코드 재발송' })));
+  expect(api.sendCode).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole('timer').textContent).toBe('유효 시간 05:00');
+  expect(screen.getByLabelText('인증코드').value).toBe('');
 });
 
 it('normalizes login email and keeps the password unchanged', async () => {

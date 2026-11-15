@@ -7,6 +7,7 @@ import Home, { Recommendations } from './pages/Home.jsx';
 import MyReviews from './pages/MyReviews.jsx';
 import Shelf from './pages/Shelf.jsx';
 import BookPreview from './pages/BookPreview.jsx';
+import Reader from './pages/Reader.jsx';
 import { createApi } from './api.js';
 
 const book = { bookId: 9, isbn13: '9788936434120', title: '실제 응답 도서', author: '작가', totalPages: 100, cover: '', currentPage: 10, status: 'Reading' };
@@ -100,7 +101,7 @@ it('returns to public search after login and restores query/results after detail
     if (path === '/api/auth/login') return reply({ accessToken: 'token', user: { id: 1, name: '독자', email: 'reader@example.invalid' } });
     if (path === '/api/mybooks' && options.method === 'POST') { owned = true; return reply(book); }
     if (path === '/api/mybooks') return reply(owned ? [book] : []);
-    if (path === '/api/likes' || path.startsWith('/api/review/near')) return reply([]);
+    if (path === '/api/likes' || path.startsWith('/api/review/near') || path.startsWith('/api/review/spoilers')) return reply([]);
     throw new Error(`Unexpected ${path}`);
   }));
   const actor = userEvent.setup(); render(<App />);
@@ -109,12 +110,12 @@ it('returns to public search after login and restores query/results after detail
   await screen.findByText(book.title);
   expect(calls.filter(path => path === '/api/mybooks' || path === '/api/likes')).toHaveLength(0);
   await actor.click(screen.getByRole('button', { name: '상세 보기' }));
-  await screen.findByText('ISBN ' + book.isbn13);
+  await screen.findByText(book.isbn13);
   await actor.click(screen.getByRole('button', { name: '로그인하고 담기' }));
   await actor.type(screen.getByLabelText('이메일'), 'reader@example.invalid');
   await actor.type(screen.getByLabelText('비밀번호'), 'password');
   await actor.click(within(screen.getByLabelText('이메일').closest('form')).getByRole('button', { name: '로그인', exact: true }));
-  await screen.findByText('ISBN ' + book.isbn13);
+  await screen.findByText(book.isbn13);
   await actor.click(screen.getByRole('button', { name: '+ 내 책장에 추가' }));
   await screen.findByLabelText('현재 읽고 있는 페이지');
   await actor.click(screen.getByRole('button', { name: '← 검색 결과로' }));
@@ -179,6 +180,131 @@ it('uses the existing Bearer client, encoded lookup and protected recommendation
   expect(fetch.mock.calls.every(([, options]) => options.headers.Authorization === 'Bearer token')).toBe(true);
 });
 
+it('keeps search metadata visible when ISBN lookup fails and restores enriched detail after retry', async () => {
+  const api = {
+    lookup: vi.fn().mockRejectedValueOnce(new Error('도서 서비스에 연결할 수 없습니다.'))
+      .mockResolvedValue({ ...suggestion, totalPages: 180, genre: '소설' }),
+  };
+  const actor = userEvent.setup();
+  render(<BookPreview {...callbacks()} api={api} authenticated={false}
+    book={{ ...suggestion, totalPages: 0 }} back={vi.fn()} reader={vi.fn()} />);
+  expect(screen.getByRole('heading', { name: book.title })).toBeTruthy();
+  await screen.findByText(/추가 책 정보를 불러오지 못했어요/);
+  expect(screen.getByText(book.author)).toBeTruthy();
+  expect(screen.getByText(book.isbn13)).toBeTruthy();
+  await actor.click(screen.getByRole('button', { name: '다시 시도' }));
+  await screen.findByText('180쪽');
+  expect(screen.getByText('소설')).toBeTruthy();
+});
+
+it('opens the signed-in profile, limits preferred genres, and persists the saved selection', async () => {
+  localStorage.setItem('token', 'token');
+  localStorage.setItem('user', JSON.stringify({ id: 1, name: '독자', email: 'reader@example.invalid' }));
+  window.history.replaceState(null, '', '/#shelf');
+  const names = [
+    '총류', '철학·심리', '종교', '사회과학', '자연과학', '기술·공학', '예술', '언어', '문학', '역사·지리',
+    '시', '희곡', '소설', '에세이', '경제·경영',
+  ];
+  let stored = names.slice(0, 5);
+  const saves = [];
+  vi.stubGlobal('fetch', vi.fn(async (path, options) => {
+    if (path === '/api/taste/genres') return reply(names.map(genre => ({ genre, bookCount: genre === '사회과학' ? 1 : 0 })));
+    if (path === '/api/taste/me') return reply({ ...profile, preferredGenres: stored });
+    if (path === '/api/taste/me/genres') {
+      expect(options.headers.Authorization).toBe('Bearer token');
+      expect(options.method).toBe('PUT');
+      stored = JSON.parse(options.body).genres;
+      saves.push(stored);
+      return reply({ ...profile, preferredGenres: stored, group: { genre: '예술', memberCount: 1 } });
+    }
+    return reply([]);
+  }));
+
+  const actor = userEvent.setup();
+  render(<App />);
+  const openProfile = () => actor.click(screen.getByRole('button', { name: '마이페이지' }));
+  await openProfile();
+  const art = await screen.findByRole('button', { name: '예술' });
+  const preferences = screen.getByRole('form', { name: '선호 장르' });
+  expect(within(preferences).getAllByRole('button', { pressed: false })).toHaveLength(10);
+  expect(art.disabled).toBe(true);
+  await actor.click(screen.getByRole('button', { name: '자연과학' }));
+  await actor.click(art);
+  await actor.click(screen.getByRole('button', { name: '선호 장르 저장' }));
+  await screen.findByText('예술 취향 그룹');
+  expect(saves).toEqual([['총류', '철학·심리', '종교', '사회과학', '예술']]);
+  await actor.click(screen.getByRole('button', { name: '읽고 싶은 책' }));
+  expect((await screen.findByRole('tab', { name: /읽고 싶은 책/ })).getAttribute('aria-selected')).toBe('true');
+  await openProfile();
+  expect((await screen.findByRole('button', { name: '예술' })).getAttribute('aria-pressed')).toBe('true');
+});
+
+it('toggles review reactions with server counts, keeps state on failure, and shows own counts without controls', async () => {
+  const fetch = vi.fn(async (path, options) => {
+    if (path.startsWith('/api/review/spoilers')) return reply([]);
+    if (path.startsWith('/api/review/near')) return reply([
+      { id: 11, writerId: 2, page: 5, content: '다른 독자의 감상', likeCount: 2, empathyCount: 4, myReactions: ['empathy'] },
+      { id: 12, writerId: 1, page: 6, content: '내 감상', likeCount: 3, empathyCount: 1 },
+    ]);
+    if (path === '/api/review/11/reactions/like') {
+      return options.method === 'PUT' ? reply({ likeCount: 3, empathyCount: 4, myReactions: ['like', 'empathy'] })
+        : reply({ likeCount: 2, empathyCount: 4, myReactions: ['empathy'] });
+    }
+    return reply({ message: '반응 저장 실패' }, 400);
+  });
+  vi.stubGlobal('fetch', fetch);
+  const api = createApi('token', vi.fn());
+  const props = callbacks();
+  render(<Reader book={book} userId={1} api={api} {...props} />);
+  const actor = userEvent.setup();
+  const group = within(await screen.findByRole('group', { name: '한줄평 반응' }));
+  expect(group.getByRole('button', { name: '공감 4' }).getAttribute('aria-pressed')).toBe('true');
+  await actor.click(group.getByRole('button', { name: '좋아요 2' }));
+  const liked = await group.findByRole('button', { name: '좋아요 3' });
+  expect(liked.getAttribute('aria-pressed')).toBe('true');
+  await actor.click(liked);
+  expect((await group.findByRole('button', { name: '좋아요 2' })).getAttribute('aria-pressed')).toBe('false');
+  await actor.click(group.getByRole('button', { name: '공감 4' }));
+  await waitFor(() => expect(props.notify).toHaveBeenCalledWith('반응 저장 실패', true));
+  expect(group.getByRole('button', { name: '공감 4' }).getAttribute('aria-pressed')).toBe('true');
+  const own = within(screen.getByRole('group', { name: '받은 반응' }));
+  expect(own.getByText('좋아요 3')).toBeTruthy();
+  expect(own.queryByRole('button')).toBeNull();
+  expect(fetch.mock.calls.filter(([path]) => path.includes('/reactions/')).map(([, options]) => options.method)).toEqual(['PUT', 'DELETE', 'DELETE']);
+});
+
+it('loads a spoiler body only after confirming, and can hide it again', async () => {
+  const revealPath = '/api/review/15/reveal';
+  const fetch = vi.fn(async path => {
+    if (path.startsWith('/api/review/near')) return reply([{ id: 14, writerId: 2, page: 5, content: '읽은 부분 감상' }]);
+    if (path.startsWith('/api/review/spoilers')) return reply([{ id: 15, page: 80 }]);
+    if (path === revealPath) return reply({ id: 15, writerId: 2, page: 80, content: '스포일러 본문' });
+    throw new Error(`Unexpected ${path}`);
+  });
+  vi.stubGlobal('fetch', fetch);
+  const actor = userEvent.setup();
+  render(<Reader {...callbacks()} book={book} userId={1} api={createApi('token', vi.fn())} />);
+
+  const open = await screen.findByRole('button', { name: '80페이지 스포일러 보기' });
+  expect(screen.getByText('읽은 부분 감상')).toBeTruthy();
+  expect(screen.queryByText('스포일러 본문')).toBeNull();
+  await actor.click(open);
+  const dialog = screen.getByRole('dialog', { name: '스포일러를 볼까요?' });
+  expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: '취소' }));
+  await actor.keyboard('{Escape}');
+  expect(document.activeElement).toBe(open);
+  expect(fetch.mock.calls.some(([path]) => path === revealPath)).toBe(false);
+
+  await actor.click(open);
+  await actor.click(within(screen.getByRole('dialog')).getByRole('button', { name: '보기', exact: true }));
+  await screen.findByText('스포일러 본문');
+  const [, request] = fetch.mock.calls.find(([path]) => path === revealPath);
+  expect(request.method).toBe('POST');
+  expect(JSON.parse(request.body)).toEqual({ confirmed: true });
+  await actor.click(screen.getByRole('button', { name: '80페이지 한줄평 다시 가리기' }));
+  expect(screen.queryByText('스포일러 본문')).toBeNull();
+});
+
 it('completes search → add → shelf → existing reader → progress save → refreshed shelf counts', async () => {
   localStorage.setItem('token', 'token');
   localStorage.setItem('user', JSON.stringify({ id: 1, name: '독자', email: 'reader@example.invalid' }));
@@ -191,7 +317,7 @@ it('completes search → add → shelf → existing reader → progress save →
     if (path === '/api/mybooks' && options.method === 'POST') { shelf = [{ ...book, currentPage: 0, status: 'NotStarted' }]; return reply(shelf[0]); }
     if (path === '/api/mybooks') return reply(shelf);
     if (path.endsWith('/page')) { shelf = [{ ...book, currentPage: JSON.parse(options.body).currentPage, status: 'Completed' }]; return reply(shelf[0]); }
-    if (path === '/api/likes' || path.startsWith('/api/review/near')) return reply([]);
+    if (path === '/api/likes' || path.startsWith('/api/review/near') || path.startsWith('/api/review/spoilers')) return reply([]);
     throw new Error(`Unexpected ${path}`);
   }));
   const actor = userEvent.setup(); render(<App />);

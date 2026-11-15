@@ -5,12 +5,6 @@ import { progressOf, statusOf, READING_STATUS_LABELS } from '../readingProgress.
 import LikedBooks from './LikedBooks.jsx';
 import RemoveConfirmation from '../components/RemoveConfirmation.jsx';
 
-function StatusSummary({ books }) {
-  const counts = Object.keys(READING_STATUS_LABELS).map(status => [status, books.filter(book => statusOf(book) === status).length]);
-  return <p className="shelf-note" aria-label="독서 상태 요약">
-    {counts.map(([status, count]) => `${READING_STATUS_LABELS[status]} ${count}권`).join(' · ')}</p>;
-}
-
 export default function Shelf({ api, revision, refresh, notify, openBook, searchBooks, cache }) {
   const { data: books, loading, error, retry } = useResource(signal => api.shelf(signal), [api, revision]);
   const likes = useResource(signal => api.likes ? api.likes(signal) : Promise.resolve([]), [api, revision]);
@@ -31,7 +25,6 @@ export default function Shelf({ api, revision, refresh, notify, openBook, search
       {searchBooks && <button type="button" className="btn-primary btn-sm" onClick={searchBooks}>+ 책 추가</button>}
     </div>
     <h2 className="shelf-section-title">전체 책장</h2>
-    {!loading && !error && books?.length > 0 && <StatusSummary books={books} />}
     <div className="shelf-tabs" role="tablist" aria-label="독서 상태">{[['all', '전체'], ...Object.entries(READING_STATUS_LABELS), ['liked', '읽고 싶은 책']].map(([key, label]) => <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>{label} <span>{key === 'liked' ? likes.loading || likes.error ? '—' : likes.data.length : loading || error ? '—' : key === 'all' ? books.length : books.filter(book => statusOf(book) === key).length}</span></button>)}</div>
     {tab === 'liked' ? <><p className="shelf-note">좋아요로 모은 목록이에요. 독서 상태 및 전체 책장 권수와 별도로 관리해요.</p><LikedBooks api={api} revision={revision} refresh={refresh} notify={notify} openBook={openBook} /></> : <div className="shelf-grid">{loading ? <Loading /> : error ? <Empty error onRetry={retry}>{error}</Empty> : !books.length ?
       <Empty>아직 등록한 책이 없어요. 책 검색에서 추가해보세요.</Empty> : !shown.length ? <Empty>이 상태에 해당하는 책이 없어요.</Empty> : shown.map(book => {

@@ -127,6 +127,18 @@ export const swaggerDocument = {
     "/api/Review/closest": {
       get: { tags: ["Review"], parameters: [intQuery("BookId"), intQuery("CurrentPage")], responses: ok(ref("ReviewDto")) },
     },
+    "/api/Review/spoilers": {
+      get: {
+        tags: ["Review"], description: "저장한 독서 진행도보다 뒤쪽의 한줄평 ID와 페이지 (최대 5개)",
+        parameters: [intQuery("bookId")], responses: ok(arrayOf("SpoilerReviewPreviewDto")),
+      },
+    },
+    "/api/Review/{reviewId}/reveal": {
+      post: {
+        tags: ["Review"], description: "사용자가 동의한 후 책장에 있는 책의 한줄평 열람",
+        parameters: [reactionPath[0]], requestBody: json(ref("RevealReviewDto")), responses: ok(ref("ReviewDto")),
+      },
+    },
     "/api/Review/timeline": {
       get: { tags: ["Review"], parameters: [intQuery("BookId"), intQuery("CurrentPage")], responses: ok(arrayOf("ReviewDto")) },
     },
@@ -210,6 +222,11 @@ export const swaggerDocument = {
       },
       CreateReviewDto: { type: "object", properties: { bookId: int, page: int, content: str } },
       UpdateReviewDto: { type: "object", properties: { page: int, content: str } },
+      SpoilerReviewPreviewDto: { type: "object", properties: { id: int, page: int } },
+      RevealReviewDto: {
+        type: "object", required: ["confirmed"],
+        properties: { confirmed: { type: "boolean", enum: [true] } },
+      },
       ReviewDto: {
         type: "object",
         properties: {

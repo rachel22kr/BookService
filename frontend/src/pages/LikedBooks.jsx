@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Cover, Empty, Loading } from '../components/UI.jsx';
 import { useResource } from '../useResource.js';
+import BookLikeButton from '../components/BookLikeButton.jsx';
 
 // 읽고 싶은 책(좋아요한 책). 책장(최대 3권)과 별개 목록이라 서버가 준 inShelf로 책장 보유 여부를 함께 보여준다.
 export default function LikedBooks({ api, revision, refresh, notify, openBook }) {
@@ -29,8 +30,8 @@ export default function LikedBooks({ api, revision, refresh, notify, openBook })
                 disabled={busy !== null || inShelf || !book.isbn13}
                 onClick={() => run(book.bookId, () => api.add(book.isbn13), '책장에 추가됨')}>
                 {inShelf ? '✓ 내 책장에 있음' : '+ 책장에 담기'}</button>
-              <button className="like-toggle liked" aria-pressed="true" aria-label={`${book.title} 좋아요 취소`} disabled={busy !== null}
-                onClick={() => run(book.bookId, () => api.unlike(book.bookId), '좋아요를 취소했어요')}>♥</button>
+              <BookLikeButton title={book.title} pressed disabled={busy !== null}
+                onClick={() => run(book.bookId, () => api.unlike(book.bookId), '좋아요를 취소했어요')} />
             </div></div></article>);
       })}</div></section>;
 }

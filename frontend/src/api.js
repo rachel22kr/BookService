@@ -59,6 +59,8 @@ export function createApi(token, onExpired, isCurrent = () => true) {
     exchangeOAuth: (code) => request('/api/auth/oauth/exchange', { method: 'POST', body: { code } }),
     shelf: (signal) => request('/api/mybooks', { signal }),
     taste: (signal) => request('/api/taste/me', { signal }),
+    genres: (signal) => request('/api/taste/genres', { signal }),
+    saveGenres: (genres) => request('/api/taste/me/genres', { method: 'PUT', body: { genres } }),
     recommendations: (signal) => request('/api/taste/recommendations', { signal }),
     lookup: (isbn, signal) => request(`/api/library/lookup?isbn=${encodeURIComponent(isbn)}`, { signal }),
     catalog: (keyword, signal) => request(`/api/library?searchKeyword=${encodeURIComponent(keyword)}`, { signal }),
@@ -71,9 +73,12 @@ export function createApi(token, onExpired, isCurrent = () => true) {
     unlike: (id) => request(`/api/likes/${id}`, { method: 'DELETE' }),
     updatePage: (id, currentPage) => request(`/api/mybooks/${id}/page`, { method: 'PATCH', body: { currentPage } }),
     nearby: (book, signal) => request(`/api/review/near?bookId=${book.bookId}&currentPage=${book.currentPage}&take=5`, { signal }),
+    spoilerPreviews: (bookId, signal) => request(`/api/review/spoilers?bookId=${bookId}`, { signal }),
+    revealReview: (id, signal) => request(`/api/review/${id}/reveal`, { method: 'POST', body: { confirmed: true }, signal }),
     review: (body) => request('/api/review', { method: 'POST', body }),
     updateReview: (id, body) => request(`/api/review/${id}`, { method: 'PATCH', body }),
     deleteReview: (id) => request(`/api/review/${id}`, { method: 'DELETE' }),
+    setReviewReaction: (id, type, selected) => request(`/api/review/${id}/reactions/${type}`, { method: selected ? 'PUT' : 'DELETE' }),
     mine: (signal) => request('/api/review/mine', { signal }),
   };
 }

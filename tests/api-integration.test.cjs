@@ -57,7 +57,7 @@ test('frontend to Express HTTP contracts (service doubles; not a real DB integra
     getMyReviews: async id => { ids.push(id); return [{ ...review, bookTitle: providerBook.title, cover: '' }]; },
   };
   const mailCalls = [];
-  const mail = { codeTtlSeconds: 600, sendCode: async email => { mailCalls.push(['send', email]); }, verify: async (email, code) => { mailCalls.push(['verify', email, code]); } };
+  const mail = { codeTtlSeconds: 300, sendCode: async email => { mailCalls.push(['send', email]); }, verify: async (email, code) => { mailCalls.push(['verify', email, code]); } };
   const store = new OAuthStateStore();
   const oauthAuth = { loginById: async id => { assert.equal(id, 1); return { user, accessToken: token }; } };
   const google = { isConfigured: true, redirectUri: 'http://localhost/api/auth/oauth/google/callback', isAllowedRedirectUri: uri => uri === 'http://localhost/', buildAuthorizationUrl: state => `https://accounts.google.com/o/oauth2/v2/auth?state=${state}` };

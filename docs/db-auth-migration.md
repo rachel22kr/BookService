@@ -58,7 +58,7 @@
 | --- | --- | --- |
 | 비밀번호 | bcrypt (`bcryptjs`, cost 10) 해시를 `Users.PasswordHash`에 저장. 소셜 전용 계정은 NULL | `src/auth/Services/AuthService.ts` |
 | 이메일 | 가입·소셜 로그인 시 앞뒤 공백만 제거하고 **입력한 대소문자 그대로** 저장. 조회·중복 검사는 `LOWER("Email") = normalizeEmail(입력)`으로 대소문자 구분 없이 비교 | `normalizeEmail()` |
-| 이메일 인증 | `EmailVerifications`에 코드 해시 보관 (10분 만료, 인증 후 30분 안에 가입). 가입 완료 시 삭제 | `EmailVerificationService.ts` |
+| 이메일 인증 | `EmailVerifications`에 코드 해시 보관 (5분 만료, 인증 후 30분 안에 가입). 가입 완료 시 삭제 | `EmailVerificationService.ts` |
 | 소셜 로그인 | `UserLogins`에 (Provider, ProviderUserId) → UserId 연결 | `findOrCreateSocialUser()` |
 | 토큰 | JWT HS256, 7일, `sub` = Users.Id. 키는 `Jwt__Key`를 ASCII 바이트로 변환 | `buildAuthResponse()` |
 | OAuth 진행 상태 | state(10분), 교환 코드(1분)를 **서버 메모리**에 보관 | `OAuthStateStore.ts` |

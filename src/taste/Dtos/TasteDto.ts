@@ -1,4 +1,4 @@
-// 선택 가능한 장르 (우리 DB에 등록된 책 기준)
+// 선택 가능한 장르와 등록 도서 수 (미등록 장르는 0권)
 export interface GenreOptionDto {
   genre: string;
   bookCount: number;

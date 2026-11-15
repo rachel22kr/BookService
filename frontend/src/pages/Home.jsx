@@ -1,5 +1,6 @@
 import { Cover, Empty, Loading } from '../components/UI.jsx';
 import AddShelfButton from '../components/AddShelfButton.jsx';
+import TasteSummary from '../components/TasteSummary.jsx';
 import { useResource } from '../useResource.js';
 import { progressOf, statusOf } from '../readingProgress.js';
 
@@ -18,11 +19,7 @@ export default function Home(props) {
 export function Recommendations({ api, revision, shelf, openBook, ...props }) {
   const profile = useResource(signal => api.taste(signal), [api, revision]);
   const recommendations = useResource(signal => api.recommendations(signal), [api, revision]);
-  return <><div className="taste-profile">{profile.loading ? <Loading>취향을 알아보는 중이에요…</Loading> : profile.error ? <Empty error onRetry={profile.retry}>{profile.error}</Empty> : <>
-    {profile.data.group ? <p><strong>{profile.data.group.genre} 취향 그룹</strong> · {profile.data.group.memberCount}명 (나 포함)</p> : <p>아직 취향 정보가 없어요. 책장과 좋아요, 감상이 쌓이면 취향을 알아갈 수 있어요.</p>}
-    <p>비슷한 독자 {profile.data.similarReaderCount}명</p>
-    {!!profile.data.topGenres?.length && <p className="muted">{profile.data.topGenres.map(item => `${item.genre} ${Math.round(item.share * 100)}%`).join(' · ')}</p>}
-  </>}</div>
+  return <><div className="taste-profile">{profile.loading ? <Loading>취향을 알아보는 중이에요…</Loading> : profile.error ? <Empty error onRetry={profile.retry}>{profile.error}</Empty> : <TasteSummary profile={profile.data} />}</div>
     {recommendations.loading ? <Loading>추천 도서를 찾는 중이에요…</Loading> : recommendations.error ? <Empty error onRetry={recommendations.retry}>{recommendations.error}</Empty> : !recommendations.data.length ? <Empty>현재 추천할 도서가 없어요. 책을 담거나 감상을 남긴 뒤 다시 방문해주세요.</Empty> : <div className="recommendation-grid">{recommendations.data.map(book => <article className="recommendation-card" key={book.bookId}><button className="cover-link" onClick={() => openBook(shelf.data.find(item => item.bookId === book.bookId) || book)}><Cover src={book.cover} title={book.title} className="recommendation-cover" /></button><button className="title-link" onClick={() => openBook(shelf.data.find(item => item.bookId === book.bookId) || book)}>{book.title}</button><p className="muted">{book.author}</p><ul className="recommendation-reasons">{book.reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul><AddShelfButton {...props} api={api} book={book} owned={shelf.data.some(item => item.isbn13?.trim() === book.isbn13?.trim())} blocked={shelf.loading || !!shelf.error} /></article>)}</div>}
   </>;
 }

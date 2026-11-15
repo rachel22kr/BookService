@@ -127,6 +127,30 @@ export class ReviewService implements IReviewService {
     return await this.queryBase(userId, query, take);
   }
 
+  async getSpoilerPreviews(userId: number, bookId: number): Promise<Pick<ReviewDto, "id" | "page">[]> {
+    const result = await this.db.query<Pick<ReviewDto, "id" | "page">>(
+      `SELECT r."Id" AS id, r."Page" AS page
+       FROM "Reviews" r
+       JOIN "UserBooks" ub ON ub."BookId" = r."BookId" AND ub."UserId" = $1
+       WHERE r."BookId" = $2 AND r."Page" > ub."CurrentPage"
+       ORDER BY r."Page", r."CreatedAt" DESC, r."Id" DESC
+       LIMIT 5`,
+      [userId, bookId],
+    );
+    return result.rows;
+  }
+
+  async revealReview(userId: number, reviewId: number): Promise<ReviewDto | null> {
+    const result = await this.db.query<ReviewDto>(
+      `SELECT ${REVIEW_COLUMNS}, ${myReactionsColumn(1)} FROM "Reviews"
+       WHERE "Id" = $2 AND EXISTS (
+         SELECT 1 FROM "UserBooks" ub WHERE ub."BookId" = "Reviews"."BookId" AND ub."UserId" = $1
+       )`,
+      [userId, reviewId],
+    );
+    return result.rows[0] ?? null;
+  }
+
   async getClosestReview(userId: number, query: ReviewQueryDto): Promise<ReviewDto | null> {
     const rows = await this.queryBase(userId, query, 1);
     return rows[0] ?? null;

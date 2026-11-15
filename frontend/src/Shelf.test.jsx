@@ -120,7 +120,7 @@ describe('reading status', () => {
     expect(statusOf({ currentPage, totalPages, status })).toBe(expected);
   });
 
-  it('labels each book and summarizes the shelf by status', async () => {
+  it('labels each book and shows status counts only in the shelf tabs', async () => {
     setup([
       { ...book, bookId: 1, title: '안 읽은 책', currentPage: 0, status: 'NotStarted' },
       { ...book, bookId: 2, title: '읽는 책', currentPage: 40, status: 'Reading' },
@@ -128,13 +128,18 @@ describe('reading status', () => {
     ]);
     const cards = await screen.findAllByRole('article');
     expect(cards.map(card => card.querySelector('.status-badge').textContent)).toEqual(['읽기 전', '읽는 중', '완독']);
-    expect(screen.getByLabelText('독서 상태 요약').textContent).toBe('읽기 전 1권 · 읽는 중 1권 · 완독 1권');
+    expect(screen.queryByLabelText('독서 상태 요약')).toBeNull();
+    for (const label of ['읽기 전 1', '읽는 중 1', '완독 1']) {
+      expect(screen.getByRole('tab', { name: label })).toBeTruthy();
+    }
   });
 
-  it('shows no badge or summary text it cannot back up', async () => {
+  it('shows no badge and leaves status tab counts at zero if the current page is unknown', async () => {
     setup([{ ...book, currentPage: undefined }]);
     await screen.findByText('진행률 계산 불가 · 현재 페이지 정보 없음');
     expect(document.querySelector('.status-badge')).toBeNull();
-    expect(screen.getByLabelText('독서 상태 요약').textContent).toBe('읽기 전 0권 · 읽는 중 0권 · 완독 0권');
+    for (const label of ['읽기 전 0', '읽는 중 0', '완독 0']) {
+      expect(screen.getByRole('tab', { name: label })).toBeTruthy();
+    }
   });
 });

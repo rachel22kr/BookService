@@ -133,14 +133,14 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 
 | Method | Path | 인증 | 요청 | 응답 |
 | --- | --- | --- | --- | --- |
-| POST | `/api/auth/email/send-code` | - | `{ email }` | `200 { message, expiresInSeconds: 600 }` |
+| POST | `/api/auth/email/send-code` | - | `{ email }` | `200 { message, expiresInSeconds: 300 }` |
 | POST | `/api/auth/email/verify` | - | `{ email, code }` | `200 { message }` |
 | POST | `/api/auth/register` | - | `{ name, email, password, passwordConfirm }` | `200 AuthResponse` |
 | POST | `/api/auth/login` | - | `{ email, password }` | `200 AuthResponse` |
 
 규칙
 - 이메일은 앞뒤 공백 제거 후 소문자로 정규화한다.
-- 인증코드: 6자리 숫자, **10분** 유효, **5회** 틀리면 무효, 재발송은 **60초**에 한 번.
+- 인증코드: 6자리 숫자, **5분** 유효, **5회** 틀리면 무효, 재발송은 **60초**에 한 번.
 - 인증 완료 후 **30분 안에** 회원가입해야 한다. 가입하면 인증 기록은 소모된다.
 - 회원가입 성공 시 바로 로그인 상태가 된다 (`AuthResponse` 반환).
 
@@ -325,6 +325,8 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 | PATCH | `/api/review/{reviewId}` | `{ page, content }` | `200 ReviewDto` / `403` / `404` |
 | DELETE | `/api/review/{reviewId}` | - | `204` / `403` / `404` |
 | GET | `/api/review/near?bookId=&currentPage=&take=5` | - | `200 ReviewDto[]` |
+| GET | `/api/review/spoilers?bookId=` | - | `200 { id, page }[]` (최대 5개) |
+| POST | `/api/review/{reviewId}/reveal` | `{ confirmed: true }` | `200 ReviewDto` / `400` / `404` |
 | GET | `/api/review/closest?bookId=&currentPage=` | - | `200 ReviewDto` / `404` |
 | GET | `/api/review/timeline?bookId=&currentPage=` | - | `200 ReviewDto[]` (개수 제한 없음) |
 | GET | `/api/review/mine` | - | `200 MyReviewDto[]` (작성 최신순) |
@@ -332,7 +334,9 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 | DELETE | `/api/review/{reviewId}/reactions/{type}` | - | `200 ReactionSummaryDto` / `404` |
 
 규칙 (스포일러 방지)
-- 조회: 같은 책에서 `page <= currentPage`인 한줄평만, **페이지 내림차순 → 작성 최신순**.
+- 기본 조회: 같은 책에서 `page <= currentPage`인 한줄평만, **페이지 내림차순 → 작성 최신순**.
+- 스포일러 목록은 내 책장에 저장한 페이지 이후의 한줄평을 **페이지 오름차순 → 작성 최신순**으로 최대 5개 반환한다. 응답에는 ID와 페이지가 포함된다.
+- 웹에서 스포일러 보기 모달에 동의한 뒤 본문을 요청한다. 열람 API는 `confirmed: true`와 책장 보유 여부를 확인한다.
 - `take`가 0 이하면 5로 처리.
 - 작성: 내 책장에 있는 책만, `1 <= page <= 내 currentPage`, `totalPages`가 있으면 그 이하.
 
@@ -450,7 +454,7 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 
 | Method | Path | 요청 | 응답 |
 | --- | --- | --- | --- |
-| GET | `/api/taste/genres` | - | `200 GenreOptionDto[]` (책 많은 순) |
+| GET | `/api/taste/genres` | - | `200 GenreOptionDto[]` (`BOOK_GENRES` 순서) |
 | GET | `/api/taste/me` | - | `200 TasteProfileDto` |
 | PUT | `/api/taste/me/genres` | `{ genres: string[] }` | `200 TasteProfileDto` |
 | GET | `/api/taste/recommendations?take=10` | - | `200 RecommendationDto[]` |
@@ -487,7 +491,7 @@ interface RecommendationDto {
 - 장르가 비었거나 페이지 수가 0인 책은 보정 스크립트로 채운다. 국립중앙도서관 키가 필요하고, 이미 있는 값은 덮어쓰지 않아 여러 번 실행해도 된다.
   - 운영 컨테이너: `node dist/scripts/backfillBookDetails.js`
   - 로컬: `npm run build && npm run backfill:books`
-- 선택지(`/genres`)는 우리 DB에 등록된 책의 장르만 나온다. 책이 적은 초기에는 선택지도 적다.
+- 선택지(`/genres`)는 `BOOK_GENRES`의 15개 장르 전체를 반환한다. 등록 도서가 없는 장르도 선택할 수 있으며 `bookCount`는 0이다.
 
 ### 7.2 선호 장르 저장
 

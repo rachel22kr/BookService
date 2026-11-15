@@ -8,7 +8,7 @@ import { TasteService } from "../Services/TasteService";
 export function TasteController(tasteService: TasteService, authorize: RequestHandler): Router {
   const router = Router();
 
-  // 선호 장르 선택지 (우리 DB에 등록된 책의 장르, 책 많은 순)
+  // 고정 선호 장르 선택지와 각 장르의 등록 도서 수
   router.get("/genres", authorize, action(async (_req, res) => {
     try {
       return res.status(200).json(await tasteService.getGenreOptions());
