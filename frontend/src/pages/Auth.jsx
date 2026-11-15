@@ -60,7 +60,7 @@ export default function Auth({ api, onLogin }) {
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
-  return <div className="auth-wrap"><div className="auth-card"><h1>Sync</h1><p className="sub">페이지 기반 한줄평 시스템</p>
+  return <div className="auth-wrap"><div className="auth-card"><h1>BookMarked</h1><p className="sub">책을 찾고, 읽고, 기록하는 곳</p>
     <div className="tabs">{[['login', '로그인'], ['register', '회원가입']].map(([key, label]) =>
       <button key={key} type="button" disabled={busy} className={`tab ${mode === key ? 'active' : ''}`} onClick={() => { setMode(key); setError(''); }}>{label}</button>)}</div>
     <form onSubmit={submit}>

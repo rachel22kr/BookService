@@ -50,7 +50,10 @@ describe('bookshelf progress and supported actions', () => {
     await actor.click(screen.getByRole('button', { name: '+ 책 추가' }));
     expect(props.searchBooks).toHaveBeenCalledTimes(1);
     expect(screen.getAllByRole('article')).toHaveLength(2);
-    expect(screen.queryByRole('tab')).toBeNull();
+    expect(screen.getAllByRole('tab')).toHaveLength(5);
+    await actor.click(screen.getByRole('tab', { name: '완독 1' }));
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    expect(screen.getByText('다른 책')).toBeTruthy();
     expect(screen.queryByRole('combobox')).toBeNull();
   });
 
@@ -63,14 +66,14 @@ describe('bookshelf progress and supported actions', () => {
       const [revision, setRevision] = useState(0);
       return <Shelf api={api} revision={revision} refresh={() => setRevision(value => value + 1)} notify={notify} openBook={openBook} />;
     }
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     const actor = userEvent.setup();
     render(<ConnectedShelf />);
     await actor.click(await screen.findByRole('button', { name: '제거' }));
+    await actor.click(screen.getByRole('button', { name: '책장에서 제거' }));
     expect(notify).toHaveBeenCalledWith('삭제 실패', true);
-    expect(screen.getByText(book.title)).toBeTruthy();
+    expect(screen.getByText(book.title, { selector: '.book-title' })).toBeTruthy();
     expect(api.shelf).toHaveBeenCalledTimes(1);
-    await actor.click(screen.getByRole('button', { name: '제거' }));
+    await actor.click(screen.getByRole('button', { name: '책장에서 제거' }));
     await screen.findByText(/아직 등록한 책이 없어요/);
     expect(api.remove).toHaveBeenNthCalledWith(2, book.bookId);
     expect(api.shelf).toHaveBeenCalledTimes(2);
@@ -81,17 +84,29 @@ describe('bookshelf progress and supported actions', () => {
     let finish;
     const api = { shelf: vi.fn().mockResolvedValue([book]), remove: vi.fn(() => new Promise(resolve => { finish = resolve; })) };
     const { actor, props } = setup([book], { api });
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     await actor.click(await screen.findByRole('button', { name: '제거' }));
+    await actor.click(screen.getByRole('button', { name: '취소' }));
     expect(api.remove).not.toHaveBeenCalled();
-    confirm.mockReturnValue(true);
     await actor.click(screen.getByRole('button', { name: '제거' }));
+    await actor.click(screen.getByRole('button', { name: '책장에서 제거' }));
     expect(screen.getByRole('button', { name: '제거' }).disabled).toBe(true);
-    await actor.click(screen.getByRole('button', { name: '제거' }));
+    await actor.click(screen.getByRole('button', { name: '제거 중…' }));
     expect(api.remove).toHaveBeenCalledTimes(1);
     finish(null);
     await waitFor(() => expect(props.refresh).toHaveBeenCalledTimes(1));
     expect(props.openBook).not.toHaveBeenCalled();
+  });
+
+  it('cancels the modal with Escape and returns keyboard focus to removal', async () => {
+    const { actor, props } = setup();
+    const remove = await screen.findByRole('button', { name: '제거' });
+    await actor.click(remove);
+    expect(screen.getByRole('dialog', { name: '책장에서 제거할까요?' })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '취소' }));
+    await actor.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(remove);
+    expect(props.api.remove).not.toHaveBeenCalled();
   });
 });
 
