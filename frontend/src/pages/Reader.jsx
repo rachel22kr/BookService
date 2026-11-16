@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { Cover, Empty, Loading, Field, Heading, Review, ReviewEditForm, ReviewOwnerActions, blurOnWheel } from '../components/UI.jsx';
+import {
+  Cover, Empty, Loading, Field, Heading, Review, ReviewContentField, ReviewEditForm,
+  ReviewOwnerActions, blurOnWheel, isReviewContentTooLong,
+} from '../components/UI.jsx';
 import { useResource } from '../useResource.js';
 import { useReviewEditing } from '../useReviewEditing.js';
 import ReviewReactions from '../components/ReviewReactions.jsx';
@@ -7,20 +10,33 @@ import SpoilerReview from '../components/SpoilerReview.jsx';
 import { progressOf, statusOf, READING_STATUS_LABELS } from '../readingProgress.js';
 
 export default function Reader({ api, userId, book, setBook, refresh, notify, back, backLabel = '← 책장으로' }) {
+  const warningPreferenceKey = `bookmarked.skipSpoilerWarning.${userId}`;
+  const [skipWarning, setSkipWarning] = useState(() => {
+    try { return localStorage.getItem(warningPreferenceKey) === 'true'; }
+    catch { return false; }
+  });
   const [currentPage, setCurrentPage] = useState(String(book.currentPage));
   const [page, setPage] = useState('');
   const [content, setContent] = useState('');
+  const tooLong = isReviewContentTooLong(content);
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
   const reviews = useResource(signal => api.nearby(book, signal), [api, book.bookId, book.currentPage, revision]);
   const spoilers = useResource(signal => api.spoilerPreviews(book.bookId, signal), [api, book.bookId, book.currentPage, revision]);
   const editing = useReviewEditing({ api, notify, onChanged: () => { setRevision(value => value + 1); refresh(); } });
   const hiddenReviews = spoilers.data.filter(review => review.page > book.currentPage);
-  const renderReview = review => editing.editingId === review.id
-    ? <ReviewEditForm key={review.id} review={review} editing={editing} />
+  function rememberSkipWarning() {
+    setSkipWarning(true);
+    try { localStorage.setItem(warningPreferenceKey, 'true'); }
+    catch { /* Keep the preference for this screen if storage is unavailable. */ }
+  }
+  const renderReview = (review, hideSpoiler) => editing.editingId === review.id
+    ? <ReviewEditForm key={review.id} review={review} editing={editing}>{hideSpoiler}</ReviewEditForm>
     : <Review key={review.id} review={review} actions={<>
       <ReviewReactions review={review} canReact={review.writerId !== userId} api={api} notify={notify} />
-      {review.writerId === userId && <ReviewOwnerActions review={review} editing={editing} />}
+      {review.writerId === userId
+        ? <ReviewOwnerActions review={review} editing={editing}>{hideSpoiler}</ReviewOwnerActions>
+        : hideSpoiler && <div className="review-actions">{hideSpoiler}</div>}
     </>} />;
   const progress = progressOf(book);
   const status = statusOf(book);
@@ -40,11 +56,11 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
   }
   async function createReview(event) {
     event.preventDefault();
+    if (busy || tooLong) return;
     const value = Number(page);
     if (!Number.isInteger(value) || value < 1 || !content.trim()) return notify('페이지와 내용을 입력해주세요.', true);
     if (value > book.currentPage) return notify(`현재 페이지(${book.currentPage})보다 뒤의 페이지에는 작성할 수 없습니다. 먼저 진행도를 갱신해주세요.`, true);
     if (book.totalPages > 0 && value > book.totalPages) return notify(`페이지는 총 페이지 수(${book.totalPages})를 넘을 수 없습니다.`, true);
-    if (busy) return;
     setBusy(true);
     try {
       await api.review({ bookId: book.bookId, page: value, content: content.trim() });
@@ -68,16 +84,18 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
       <div className="book-information"><h2>책 정보</h2><dl><div><dt>저자</dt><dd>{book.author || '정보 없음'}</dd></div><div><dt>출판사</dt><dd>{book.publisher || '정보 없음'}</dd></div><div><dt>ISBN</dt><dd>{book.isbn13 || '정보 없음'}</dd></div><div><dt>총 페이지</dt><dd>{progress.total ?? '정보 없음'}</dd></div></dl></div></div>
       <div className="reader-main"><div className="section-card"><h2 className="section-title">이 페이지까지의 한줄평</h2><p className="section-description">현재 읽은 페이지({book.currentPage}p) 이하의 한줄평만 보여드려요. 최대 5개까지 표시해요.</p>
         {reviews.loading ? <Loading /> : reviews.error ? <Empty error onRetry={reviews.retry}>{reviews.error}</Empty> : !reviews.data.length ?
-          <Empty>현재 페이지 이하 한줄평이 없어요.</Empty> : reviews.data.map(renderReview)}
+          <Empty>현재 페이지 이하 한줄평이 없어요.</Empty> : reviews.data.map(review => renderReview(review))}
         {spoilers.error && <Empty error onRetry={spoilers.retry}>읽지 않은 페이지의 한줄평을 확인하지 못했어요. {spoilers.error}</Empty>}
         {hiddenReviews.length > 0 && <section className="spoiler-reviews" aria-labelledby="spoiler-reviews-title">
           <h3 id="spoiler-reviews-title">읽지 않은 페이지의 한줄평</h3>
-          {hiddenReviews.map(preview => <SpoilerReview key={preview.id} preview={preview} api={api} notify={notify} renderReview={renderReview} />)}
+          {hiddenReviews.map(preview => <SpoilerReview key={preview.id} preview={preview} api={api} notify={notify}
+            renderReview={renderReview} skipWarning={skipWarning} rememberSkipWarning={rememberSkipWarning} />)}
         </section>}
       </div>
         <form className="section-card review-form" onSubmit={createReview}><h2 className="section-title">한줄평 작성하기</h2>
-          <Field label="페이지" id="review-page" type="number" min="1" step="1" placeholder="작성 페이지" required value={page} onChange={e => setPage(e.target.value)} />
-          <div className="field"><label htmlFor="review-content">내용</label><textarea id="review-content" placeholder="이 페이지에서의 한 줄 감상…" required value={content} onChange={e => setContent(e.target.value)} /></div>
-          <button className="btn-primary" disabled={busy}>등록</button>
+          <Field label="페이지" id="review-page" type="number" min="1" step="1" placeholder="쪽수" required value={page} onChange={e => setPage(e.target.value)} />
+          <ReviewContentField id="review-content" value={content} tooLong={tooLong}
+            placeholder="이 페이지에서의 한 줄 감상…" onChange={e => setContent(e.target.value)} />
+          <button className="btn-primary" disabled={busy || tooLong}>등록</button>
         </form></div></div></section>;
 }

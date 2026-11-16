@@ -35,6 +35,26 @@ export function Field({ label, id, ...props }) {
     <input id={id} {...(props.type === 'number' ? { onWheel: blurOnWheel } : {})} {...props} /></div>;
 }
 
+const MAX_REVIEW_LENGTH = 50;
+
+export function isReviewContentTooLong(content) {
+  return Array.from(content.trim()).length > MAX_REVIEW_LENGTH;
+}
+
+export function ReviewContentField({ id, value, onChange, placeholder, tooLong }) {
+  const errorId = `${id}-length-error`;
+  return <div className="field">
+    <label htmlFor={id}>내용</label>
+    <div>
+      <textarea id={id} value={value} onChange={onChange} placeholder={placeholder} required
+        aria-invalid={tooLong || undefined} aria-describedby={tooLong ? errorId : undefined} />
+      {tooLong && <p className="review-length-error" id={errorId} role="alert">
+        한줄평은 {MAX_REVIEW_LENGTH}자 이내로 입력해주세요.
+      </p>}
+    </div>
+  </div>;
+}
+
 export function formatDate(iso, { timeZone, includeYear = false } = {}) {
   const timestamp = parseTimestamp(iso);
   if (timestamp === null) return '날짜 정보 없음';
@@ -50,25 +70,31 @@ export function Review({ review, actions }) {
 }
 
 // 내 한줄평에만 보이는 수정·삭제 버튼
-export function ReviewOwnerActions({ review, editing }) {
+export function ReviewOwnerActions({ review, editing, children }) {
   const disabled = editing.busyId !== null;
   return <div className="review-actions">
+    {children}
     <button type="button" className="btn-secondary btn-sm" disabled={disabled} onClick={() => editing.startEdit(review)} aria-label={`${review.page}페이지 한줄평 수정`}>수정</button>
     <button type="button" className="btn-danger btn-sm" disabled={disabled} onClick={() => editing.remove(review)} aria-label={`${review.page}페이지 한줄평 삭제`}>삭제</button>
   </div>;
 }
 
 // 한줄평 수정 폼 (페이지·내용)
-export function ReviewEditForm({ review, editing }) {
+export function ReviewEditForm({ review, editing, children }) {
   const [page, setPage] = useState(String(review.page));
   const [content, setContent] = useState(review.content);
   const busy = editing.busyId === review.id;
-  return <form className="review-edit" aria-label="한줄평 수정" onSubmit={event => { event.preventDefault(); editing.save(review, { page: Number(page), content }); }}>
+  const tooLong = isReviewContentTooLong(content);
+  return <form className="review-edit" aria-label="한줄평 수정" onSubmit={event => {
+    event.preventDefault();
+    if (!tooLong) editing.save(review, { page: Number(page), content });
+  }}>
     <Field label="페이지" id={`edit-review-page-${review.id}`} type="number" min="1" step="1" required value={page} onChange={e => setPage(e.target.value)} />
-    <div className="field"><label htmlFor={`edit-review-content-${review.id}`}>내용</label>
-      <textarea id={`edit-review-content-${review.id}`} required value={content} onChange={e => setContent(e.target.value)} /></div>
+    <ReviewContentField id={`edit-review-content-${review.id}`} value={content} tooLong={tooLong}
+      onChange={e => setContent(e.target.value)} />
     <div className="review-actions">
+      {children}
       <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={editing.cancelEdit}>취소</button>
-      <button type="submit" className="btn-primary btn-sm" disabled={busy}>{busy ? '저장 중…' : '저장'}</button>
+      <button type="submit" className="btn-primary btn-sm" disabled={busy || tooLong}>{busy ? '저장 중…' : '저장'}</button>
     </div></form>;
 }

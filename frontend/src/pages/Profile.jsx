@@ -45,16 +45,15 @@ function GenrePreferences({ api, initialProfile, genres, notify, refresh }) {
       : [...current, genre]);
   }
 
-  async function save(event) {
-    event.preventDefault();
-    if (saving || !changed) return;
+  async function saveGenres(nextGenres) {
+    if (saving) return;
     setSaving(true);
     try {
-      const updated = await api.saveGenres(selected);
+      const updated = await api.saveGenres(nextGenres);
       setProfile(updated);
       setSelected(updated.preferredGenres);
       refresh();
-      notify('선호 장르를 저장했어요.');
+      notify(updated.preferredGenres.length ? '선호 장르를 저장했어요.' : '선호 장르를 해제했어요.');
     } catch (error) {
       notify(error.message, true);
     } finally {
@@ -63,10 +62,13 @@ function GenrePreferences({ api, initialProfile, genres, notify, refresh }) {
   }
 
   return <>
-    <p className="profile-taste-summary">{profile.group
+    <p className="profile-taste-summary">{saved.length > 0 && profile.group
       ? <><strong>{profile.group.genre} 취향 그룹</strong> · 비슷한 독자 {profile.similarReaderCount}명</>
       : '선호 장르를 고르면 도서 추천에 반영돼요.'}</p>
-    <form className="genre-preferences" aria-labelledby="profile-genres" onSubmit={save}>
+    <form className="genre-preferences" aria-labelledby="profile-genres" onSubmit={event => {
+      event.preventDefault();
+      if (changed) saveGenres(selected);
+    }}>
       <div className="genre-heading">
         <h3 id="profile-genres">선호 장르</h3>
         <span className="genre-count">{selected.length} / {MAX_GENRES} 선택</span>
@@ -80,9 +82,13 @@ function GenrePreferences({ api, initialProfile, genres, notify, refresh }) {
           </button>;
         })}
       </div> : <Empty>선택할 수 있는 장르가 아직 없어요.</Empty>}
-      {options.length > 0 && <button type="submit" className="btn-primary" disabled={saving || !changed}>
-        {saving ? '저장 중…' : '선호 장르 저장'}
-      </button>}
+      {options.length > 0 && <div className="genre-actions">
+        <button type="submit" className="btn-primary" disabled={saving || !changed}>
+          {saving ? '저장 중…' : '선호 장르 저장'}
+        </button>
+        {saved.length > 0 && <button type="button" className="btn-secondary" disabled={saving}
+          onClick={() => saveGenres([])}>선호 장르 모두 해제</button>}
+      </div>}
     </form>
   </>;
 }

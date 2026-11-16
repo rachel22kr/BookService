@@ -134,14 +134,14 @@ export default function Search({ api, revision, notify, refresh, authenticated =
             disabled={liking !== null || likes.loading || !!likes.error} onClick={() => toggleLike(isbn13)} />}
           <div className="book-info"><button className="book-title title-link" onClick={showDetails}>{book.title}</button><div className="book-author">{book.author}</div>
             <div className="book-pub">{book.publisher}</div><div className="book-actions">
-              <p className="book-add-result book-add-feedback" role="status">{result && !result.error ? result.message : ''}</p>
+              <p className={`book-add-result book-add-feedback${result?.error ? ' book-add-error' : ''}`}
+                role={result?.error ? 'alert' : 'status'}>{result?.message}</p>
               <div className="book-action-buttons">
                 <button className={`btn-secondary btn-sm${isRegistered ? ' book-registered' : ''}`} disabled={adding !== null || !isbn13 || isRegistered || shelf.loading || !!shelf.error} onClick={() => add(isbn13)}>
                   {!authenticated ? '로그인하고 담기' : adding === isbn13 ? '추가 중…' : isRegistered ? '✓ 내 책장에 있음' : isbn13 && shelf.loading ? '책장 확인 중…' : isbn13 && shelf.error ? '보유 여부 확인 필요' : '+ 내 책장에 추가'}</button>
                 {openBook && <button className="btn-secondary btn-sm" onClick={showDetails}>상세 보기</button>}
               </div>
               {!isbn13 && <p className="book-add-result">ISBN 정보가 없어 추가할 수 없어요.</p>}
-              {result?.error && <p className="book-add-result book-add-error" role="alert">{result.message}</p>}
             </div></div></article>);
       })}</div>
     {authenticated && state.searched && !state.loading && (manualOpen

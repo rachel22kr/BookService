@@ -69,8 +69,7 @@ export default function ManualBookForm({ api, notify, refresh, onClose }) {
   }
 
   return <form className="manual-book-form" onSubmit={submit} noValidate aria-label="도서 직접 등록">
-    <div className="manual-book-head"><h2>도서 직접 등록</h2>
-      <button type="button" className="btn-secondary btn-sm" onClick={onClose}>닫기</button></div>
+    <h2>도서 직접 등록</h2>
     <p className="manual-book-desc">검색에 나오지 않는 책을 등록해요. 등록한 정보는 다른 사용자에게도 보여요.</p>
     {field('제목', 'title', { maxLength: 200, required: true })}
     {field('저자', 'author', { maxLength: 100, required: true })}
@@ -81,7 +80,10 @@ export default function ManualBookForm({ api, notify, refresh, onClose }) {
       <select id="manual-genre" value={values.genre} onChange={e => setValues(v => ({ ...v, genre: e.target.value }))}>
         <option value="">선택 안 함</option>{BOOK_GENRES.map(g => <option key={g} value={g}>{g}</option>)}</select>
       {errors.genre && <p className="field-error">{errors.genre}</p>}</div>
-    <button className="btn-primary" disabled={busy}>{busy ? '등록 중…' : '등록하고 책장에 추가'}</button>
+    <div className="manual-book-actions">
+      <button type="submit" className="btn-primary" disabled={busy}>{busy ? '등록 중…' : '등록하고 책장에 추가'}</button>
+      <button type="button" className="btn-secondary btn-sm" onClick={onClose}>닫기</button>
+    </div>
     {result && <p className={`book-add-result${result.error ? ' book-add-error' : ''}`} role={result.error ? 'alert' : 'status'}>{result.message}</p>}
   </form>;
 }

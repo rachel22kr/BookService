@@ -308,7 +308,7 @@ button { border-radius: 6px; }
 .page-input-row span { font-size: 11px; white-space: nowrap; }
 .page-control button { width: 100%; margin-top: 8px; font-size: 11px; padding: 8px 4px; }
 .book-information { margin-top: 24px; }
-.book-information h2 { border-bottom: 1px solid var(--line); padding: 0 24px 12px; font-size: 14px; color: var(--accent); }
+.book-information h2 { padding: 0 24px 12px; font-size: 14px; color: var(--accent); }
 .book-information dl { border: 1px solid var(--line); border-radius: 8px; padding: 24px 18px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; color: var(--muted); font-size: 12px; }
 .book-information dl div { display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: 8px; }
 .book-information dd { overflow-wrap: anywhere; }
@@ -324,8 +324,10 @@ button { border-radius: 6px; }
 .review-form .section-title { margin-bottom: 12px; }
 .review-form .field { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 8px; align-items: start; margin-bottom: 10px; }
 .review-form .field label { padding-top: 8px; font-size: 12px; }
-.review-form .field input { max-width: 100px; padding: 7px 10px; background: white; }
-.review-form .field textarea { min-height: 64px; padding: 10px; font-size: 12px; background: white; }
+.review-form .field :is(input, textarea) { font-size: 12px; background: white; }
+.review-form .field input { max-width: 100px; padding: 7px 10px; }
+.review-form .field textarea { min-height: 64px; padding: 10px; display: block; }
+.review-length-error { margin-top: 4px; color: var(--danger); font-size: 11px; text-align: left; }
 .review-form .btn-primary { width: auto; min-width: 100px; align-self: flex-end; padding: 10px 24px; font-size: 12px; }
 .history-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; }
 .history-summary { border-right: 1px solid var(--line); padding-right: 24px; font-size: 13px; }
@@ -419,8 +421,8 @@ button { border-radius: 6px; }
 /* 도서 직접 등록 */
 .manual-book-cta { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 24px; font-size: 13px; color: var(--muted); }
 .manual-book-form { max-width: 480px; margin: 24px auto; padding: 20px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
-.manual-book-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
-.manual-book-head h2 { font-size: 16px; }
+.manual-book-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.manual-book-form h2 { margin-bottom: 4px; font-size: 16px; }
 .manual-book-desc { font-size: 12px; color: var(--muted); margin-bottom: 16px; }
 .manual-book-form select { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; background: white; }
 .manual-book-form [aria-invalid="true"] { border-color: var(--danger); --field-focus-color: var(--danger); }
@@ -481,7 +483,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .v4 .nav-item { padding:2px 8px 0; font-weight:700; }
 .v4 .nav-item.active::after { bottom:0; }
 .v4 .account a { text-decoration:none; white-space:nowrap; }
-.account-profile { padding: 4px 2px; border: 0; background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; white-space: nowrap; }
+.v4 .account { line-height: 1.5; }
+.v4 .account-profile, .v4 .logout { font: inherit; }
+.account-profile { padding: 5px 2px; border: 0; background: transparent; color: var(--muted); cursor: pointer; white-space: nowrap; }
 .account-profile[aria-current=page], .account-profile:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 .v4 .main { flex:1; width:min(1120px,calc(100% - 64px)); margin:0 auto; padding:32px 0 42px; min-width:0; }
 .v4 .site-footer { display:flex; justify-content:space-between; gap:16px; padding:18px max(32px,calc((100% - 1120px)/2)); border-top:1px solid var(--line); background:#fafafa; color:var(--muted); font-size:12px; }
@@ -500,7 +504,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .hero h1 { font-size:36px; line-height:1.21; letter-spacing:-.06em; }
 .hero p { margin-top:10px; font-size:14px; }
 .hero .btn-primary { margin-top:17px; }
-.hero-photo { background:#e8e2d4 url('./assets/v4-hero.jpg') center 54%/cover no-repeat; min-height:200px; }
+.hero-photo { background:#a9b995 url('./assets/bookmarked-hero-illustration.jpg') center/cover no-repeat; min-height:200px; }
 .now-reading { display:flex; align-items:center; gap:20px; margin-top:20px; border:1px solid var(--line); background:#fafbfa; padding:14px 16px; font-size:14px; }
 .now-reading h2 { font-size:14px; color:var(--accent); white-space:nowrap; }
 .reading-list { flex:1; min-width:0; }
@@ -555,6 +559,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .profile-taste-summary { color: var(--muted); font-size: 14px; margin-bottom: 14px; }
 .profile-taste-summary strong { color: var(--text); }
 .genre-preferences { border-top: 1px solid var(--line); padding-top: 14px; }
+.genre-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .genre-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .genre-heading h3 { font-size: 14px; }
 .genre-count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -580,7 +585,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .spoiler-reviews { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); }
 .spoiler-reviews h3 { font-size: 14px; }
 .spoiler-review { padding: 12px 0; border-bottom: 1px solid var(--line); }
-.spoiler-review:last-child, .spoiler-review .review-item { border-bottom: 0; }
+.spoiler-review:last-child { border-bottom: 0; }
+.spoiler-review > :is(.review-item, .review-edit) { padding: 0; border-bottom: 0; }
+.spoiler-review .review-actions { flex-wrap: wrap; align-items: center; }
+.spoiler-review .spoiler-hide { margin-inline-end: auto; }
 .spoiler-mask { display: grid; gap: 7px; margin: 12px 0; filter: blur(3px); }
 .spoiler-mask span { width: min(240px, 90%); height: 6px; border-radius: 999px; background: #b8c8c5; }
 .spoiler-mask span:last-child { width: min(165px, 66%); }
@@ -756,6 +764,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .confirmation-dialog h2 { font-size:20px; margin-bottom:12px; }
 .confirmation-dialog p { font-size:14px; line-height:1.7; overflow-wrap:anywhere; }
 .confirmation-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:22px; flex-wrap:wrap; }
+.spoiler-warning-option { display:flex; align-items:center; gap:6px; margin-inline-end:auto; font-size:13px; text-align:left; cursor:pointer; }
+.spoiler-warning-option input { accent-color:var(--accent); }
 .remove-dialog .remove-confirm { background:#913939; color:#fff; border:1px solid #913939; border-radius:0; padding:8px 14px; }
 .v4 .brand { margin:0; padding:0; }
 .v4 .state-error { color:#913939; }

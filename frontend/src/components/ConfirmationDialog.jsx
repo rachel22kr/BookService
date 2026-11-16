@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef } from 'react';
 
 export default function ConfirmationDialog({
-  title, children, cancel, confirm, confirmLabel, busy = false, pendingLabel, className = '', confirmClass = 'btn-primary',
+  title, children, option, cancel, confirm, confirmLabel, busy = false, pendingLabel, className = '', confirmClass = 'btn-primary',
 }) {
   const id = useId();
   const dialog = useRef(null);
@@ -30,6 +30,7 @@ export default function ConfirmationDialog({
     <h2 id={`${id}-title`}>{title}</h2>
     <p id={`${id}-description`}>{children}</p>
     <div className="confirmation-actions">
+      {option}
       <button ref={cancelButton} type="button" className="btn-secondary" disabled={busy} onClick={cancel}>취소</button>
       <button type="button" className={confirmClass} disabled={busy} onClick={confirm}>
         {busy ? pendingLabel : confirmLabel}

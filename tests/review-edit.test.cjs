@@ -19,6 +19,10 @@ function fakeDb({ review = { id: 5, writerId: 1, bookId: 7, page: 20 }, userBook
       if (sql.includes('SELECT "WriterId" AS "writerId", "BookId"')) return { rows: review && params[0] === review.id ? [review] : [] };
       if (sql.includes('FROM "UserBooks"')) return { rows: userBook ? [userBook] : [] };
       if (sql.includes('FROM "Books"')) return { rows: [{ id: 7, totalPages }] };
+      if (sql.startsWith('INSERT INTO "Reviews"')) {
+        writes.push({ sql, params });
+        return { rows: [{ id: 6, bookId: params[0], writerId: params[1], page: params[2], content: params[3] }] };
+      }
       if (sql.startsWith('UPDATE "Reviews"')) {
         writes.push({ sql, params });
         return { rows: [{ id: params[2], bookId: 7, writerId: params[3], page: params[0], content: params[1], likeCount: 0, empathyCount: 0, myReactions: [] }] };
@@ -78,6 +82,19 @@ test('작성자는 삭제할 수 있음', async () => {
   const db = fakeDb();
   assert.equal(await new ReviewService(db).deleteReview(1, 5), true);
   assert.deepEqual(db.writes[0].params, [5, 1]);
+});
+
+test('작성·수정 모두 50자는 저장하고 51자는 거부함', async () => {
+  const db = fakeDb();
+  const service = new ReviewService(db);
+  const content = '📖'.repeat(50);
+  const tooLong = content + '책';
+  const error = { message: '한줄평은 50자 이내로 입력해주세요.' };
+  await assert.rejects(service.createReview(1, { bookId: 7, page: 20, content: tooLong }), error);
+  await assert.rejects(service.updateReview(1, 5, { page: 20, content: tooLong }), error);
+  assert.equal(db.writes.length, 0);
+  assert.equal((await service.createReview(1, { bookId: 7, page: 20, content })).content, content);
+  assert.equal((await service.updateReview(1, 5, { page: 20, content })).content, content);
 });
 
 test('HTTP: PATCH/DELETE /api/review/:id 상태 코드 (200, 204, 400, 403, 404, 401)', async () => {

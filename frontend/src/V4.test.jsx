@@ -12,7 +12,7 @@ import { createApi } from './api.js';
 
 const book = { bookId: 9, isbn13: '9788936434120', title: '실제 응답 도서', author: '작가', totalPages: 100, cover: '', currentPage: 10, status: 'Reading' };
 const suggestion = { ...book, currentPage: undefined, status: undefined, reasons: ['비슷한 독자가 읽은 책'], score: 0.7 };
-const profile = { group: { genre: '소설', memberCount: 4 }, similarReaderCount: 3, preferredGenres: [], topGenres: [{ genre: '소설', share: 0.8 }] };
+const profile = { group: { genre: '소설', memberCount: 4 }, similarReaderCount: 3, preferredGenres: ['소설'], topGenres: [{ genre: '소설', share: 0.8 }] };
 const reply = (data, status = 200) => new Response(data === null ? null : JSON.stringify(data), { status });
 beforeEach(() => { localStorage.clear(); sessionStorage.clear(); window.history.replaceState(null, '', '/'); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -41,10 +41,11 @@ it('loads real reading progress and taste group, reasons, and counts on home', a
 
 it('distinguishes no taste, no recommendations, pending reads, errors and retry', async () => {
   let reject;
-  const api = { taste: vi.fn().mockResolvedValue({ group: null, similarReaderCount: 0, topGenres: [] }), recommendations: vi.fn().mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; })).mockResolvedValueOnce([]) };
+  const api = { taste: vi.fn().mockResolvedValue({ group: null, similarReaderCount: 0, preferredGenres: [], topGenres: [] }), recommendations: vi.fn().mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; })).mockResolvedValueOnce([]) };
   const actor = userEvent.setup();
   render(<Recommendations {...callbacks()} api={api} shelf={{ data: [], loading: false, error: '' }} authenticated />);
-  await screen.findByText(/아직 취향 정보가 없어요/);
+  await waitFor(() => expect(screen.queryByText('취향을 알아보는 중이에요…')).toBeNull());
+  expect(screen.queryByText(/취향 그룹|비슷한 독자 0명/)).toBeNull();
   expect(screen.getByText('추천 도서를 찾는 중이에요…')).toBeTruthy();
   await act(async () => reject(new Error('추천 서버 오류')));
   expect(screen.getByRole('alert').textContent).toContain('추천 서버 오류');
@@ -239,6 +240,52 @@ it('opens the signed-in profile, limits preferred genres, and persists the saved
   expect((await screen.findByRole('button', { name: '예술' })).getAttribute('aria-pressed')).toBe('true');
 });
 
+it('clears the saved taste card on home even when reading activity still produces a group', async () => {
+  localStorage.setItem('token', 'token');
+  localStorage.setItem('user', JSON.stringify({ id: 1, name: '독자', email: 'reader@example.invalid' }));
+  let preferredGenres = [];
+  const fetch = vi.fn(async (path, options) => {
+    if (path === '/api/taste/genres') return reply([{ genre: '철학·심리' }]);
+    if (path === '/api/taste/recommendations') return reply([suggestion]);
+    if (path === '/api/taste/me/genres') preferredGenres = JSON.parse(options.body).genres;
+    if (path.startsWith('/api/taste/me')) return reply({
+      ...profile,
+      preferredGenres,
+      group: { genre: '철학·심리', memberCount: 1 },
+      similarReaderCount: 0,
+      topGenres: [{ genre: '철학·심리', share: 1 }],
+    });
+    return reply([]);
+  });
+  vi.stubGlobal('fetch', fetch);
+  const actor = userEvent.setup();
+  render(<App />);
+
+  const openProfile = () => actor.click(screen.getByRole('button', { name: '마이페이지' }));
+  const openHome = () => actor.click(screen.getByRole('button', { name: '홈', exact: true }));
+  await openProfile();
+  await actor.click(await screen.findByRole('button', { name: '철학·심리' }));
+  await actor.click(screen.getByRole('button', { name: '선호 장르 저장' }));
+  await screen.findByText('선호 장르를 저장했어요.');
+  await openHome();
+  await screen.findByText('철학·심리 취향 그룹');
+  expect(screen.getByText('철학·심리 100%')).toBeTruthy();
+
+  await openProfile();
+  await actor.click(await screen.findByRole('button', { name: '선호 장르 모두 해제' }));
+  await screen.findByText('선호 장르를 해제했어요.');
+  expect(preferredGenres).toEqual([]);
+  await openHome();
+  await screen.findByRole('button', { name: suggestion.title, exact: true });
+  await waitFor(() => expect(screen.queryByText('취향을 알아보는 중이에요…')).toBeNull());
+  expect(screen.queryByText('철학·심리 취향 그룹')).toBeNull();
+  expect(screen.queryByText('철학·심리 100%')).toBeNull();
+  expect(screen.queryByText('비슷한 독자 0명')).toBeNull();
+
+  await openProfile();
+  expect((await screen.findByRole('button', { name: '철학·심리' })).getAttribute('aria-pressed')).toBe('false');
+});
+
 it('toggles review reactions with server counts, keeps state on failure, and shows own counts without controls', async () => {
   const fetch = vi.fn(async (path, options) => {
     if (path.startsWith('/api/review/spoilers')) return reply([]);
@@ -273,12 +320,12 @@ it('toggles review reactions with server counts, keeps state on failure, and sho
   expect(fetch.mock.calls.filter(([path]) => path.includes('/reactions/')).map(([, options]) => options.method)).toEqual(['PUT', 'DELETE', 'DELETE']);
 });
 
-it('loads a spoiler body only after confirming, and can hide it again', async () => {
+it.each([1, 2])('confirms, reveals, and hides a spoiler by writer %i', async writerId => {
   const revealPath = '/api/review/15/reveal';
   const fetch = vi.fn(async path => {
     if (path.startsWith('/api/review/near')) return reply([{ id: 14, writerId: 2, page: 5, content: '읽은 부분 감상' }]);
     if (path.startsWith('/api/review/spoilers')) return reply([{ id: 15, page: 80 }]);
-    if (path === revealPath) return reply({ id: 15, writerId: 2, page: 80, content: '스포일러 본문' });
+    if (path === revealPath) return reply({ id: 15, writerId, page: 80, content: '스포일러 본문' });
     throw new Error(`Unexpected ${path}`);
   });
   vi.stubGlobal('fetch', fetch);
@@ -291,18 +338,56 @@ it('loads a spoiler body only after confirming, and can hide it again', async ()
   await actor.click(open);
   const dialog = screen.getByRole('dialog', { name: '스포일러를 볼까요?' });
   expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: '취소' }));
+  await actor.click(within(dialog).getByRole('checkbox', { name: '다시 보지 않기' }));
   await actor.keyboard('{Escape}');
   expect(document.activeElement).toBe(open);
   expect(fetch.mock.calls.some(([path]) => path === revealPath)).toBe(false);
 
   await actor.click(open);
+  expect(screen.getByRole('checkbox', { name: '다시 보지 않기' }).checked).toBe(false);
   await actor.click(within(screen.getByRole('dialog')).getByRole('button', { name: '보기', exact: true }));
   await screen.findByText('스포일러 본문');
   const [, request] = fetch.mock.calls.find(([path]) => path === revealPath);
   expect(request.method).toBe('POST');
   expect(JSON.parse(request.body)).toEqual({ confirmed: true });
-  await actor.click(screen.getByRole('button', { name: '80페이지 한줄평 다시 가리기' }));
+  const hide = screen.getByRole('button', { name: '80페이지 한줄평 다시 가리기' });
+  const actions = within(hide.parentElement);
+  expect(actions.queryByRole('button', { name: '80페이지 한줄평 수정' }) !== null).toBe(writerId === 1);
+  expect(actions.queryByRole('button', { name: '80페이지 한줄평 삭제' }) !== null).toBe(writerId === 1);
+  expect(document.activeElement).toBe(hide);
+  await actor.click(hide);
   expect(screen.queryByText('스포일러 본문')).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '80페이지 스포일러 보기' }));
+});
+
+it('remembers a confirmed spoiler warning preference across reader visits for the same account', async () => {
+  const api = {
+    nearby: vi.fn().mockResolvedValue([]),
+    spoilerPreviews: vi.fn().mockResolvedValue([{ id: 15, page: 80 }]),
+    revealReview: vi.fn().mockResolvedValue({ id: 15, page: 80, writerId: 1, content: '스포일러 본문' }),
+  };
+  const actor = userEvent.setup();
+  const renderReader = userId => render(<Reader {...callbacks()} book={book} userId={userId} api={api} />);
+  const openSpoiler = async () => actor.click(await screen.findByRole('button', { name: '80페이지 스포일러 보기' }));
+
+  const firstVisit = renderReader(1);
+  await openSpoiler();
+  await actor.click(screen.getByRole('checkbox', { name: '다시 보지 않기' }));
+  await actor.click(within(screen.getByRole('dialog')).getByRole('button', { name: '보기', exact: true }));
+  await screen.findByText('스포일러 본문');
+  firstVisit.unmount();
+
+  const nextVisit = renderReader(1);
+  expect(screen.queryByText('스포일러 본문')).toBeNull();
+  await openSpoiler();
+  await screen.findByText('스포일러 본문');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  nextVisit.unmount();
+
+  renderReader(2);
+  await openSpoiler();
+  expect(screen.getByRole('checkbox', { name: '다시 보지 않기' }).checked).toBe(false);
+  expect(api.revealReview).toHaveBeenCalledTimes(2);
 });
 
 it('completes search → add → shelf → existing reader → progress save → refreshed shelf counts', async () => {

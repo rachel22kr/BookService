@@ -19,13 +19,23 @@ const myReactionsColumn = (userParam: number) => `
   COALESCE((SELECT array_agg(rr."Type" ORDER BY rr."Type") FROM "ReviewReactions" rr
             WHERE rr."ReviewId" = "Reviews"."Id" AND rr."UserId" = $${userParam}), '{}') AS "myReactions"`;
 
+const MAX_REVIEW_LENGTH = 50;
+
+function validateContent(content: string): string {
+  if (isNullOrWhiteSpace(content))
+    throw new BadHttpRequestError("한줄평 내용을 입력해주세요.");
+  const trimmed = content.trim();
+  if (Array.from(trimmed).length > MAX_REVIEW_LENGTH)
+    throw new BadHttpRequestError(`한줄평은 ${MAX_REVIEW_LENGTH}자 이내로 입력해주세요.`);
+  return trimmed;
+}
+
 export class ReviewService implements IReviewService {
   constructor(private readonly db: AppDbContext) {}
 
   // 한줄평 작성: 내용·페이지 검증 → 저장
   async createReview(userId: number, dto: CreateReviewDto): Promise<ReviewDto> {
-    if (isNullOrWhiteSpace(dto.content))
-      throw new BadHttpRequestError("한줄평 내용을 입력해주세요.");
+    const content = validateContent(dto.content);
     await this.validatePage(userId, dto.bookId, dto.page);
 
     const review = (
@@ -33,7 +43,7 @@ export class ReviewService implements IReviewService {
         `INSERT INTO "Reviews" ("BookId", "WriterId", "Page", "Content", "CreatedAt")
          VALUES ($1, $2, $3, $4, $5)
          RETURNING ${REVIEW_COLUMNS}`,
-        [dto.bookId, userId, dto.page, dto.content.trim(), new Date()]
+        [dto.bookId, userId, dto.page, content, new Date()]
       )
     ).rows[0];
 
@@ -46,8 +56,7 @@ export class ReviewService implements IReviewService {
     const review = await this.findOwnReview(userId, reviewId, "수정");
     if (!review) return null;
 
-    if (isNullOrWhiteSpace(dto.content))
-      throw new BadHttpRequestError("한줄평 내용을 입력해주세요.");
+    const content = validateContent(dto.content);
     if (dto.page !== review.page)
       await this.validatePage(userId, review.bookId, dto.page);
 
@@ -56,7 +65,7 @@ export class ReviewService implements IReviewService {
         `UPDATE "Reviews" SET "Page" = $1, "Content" = $2
          WHERE "Id" = $3 AND "WriterId" = $4
          RETURNING ${REVIEW_COLUMNS}, ${myReactionsColumn(4)}`,
-        [dto.page, dto.content.trim(), reviewId, userId]
+        [dto.page, content, reviewId, userId]
       )
     ).rows[0];
     return updated ?? null;
