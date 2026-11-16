@@ -329,6 +329,41 @@ it('toggles review reactions with server counts, keeps state on failure, and sho
   expect(fetch.mock.calls.filter(([path]) => path.includes('/reactions/')).map(([, options]) => options.method)).toEqual(['PUT', 'DELETE', 'DELETE']);
 });
 
+it('selects all three reading states for an unknown-page book without changing progress', async () => {
+  const initial = { ...book, totalPages: 0, currentPage: 34 };
+  const api = {
+    nearby: vi.fn().mockResolvedValue([]),
+    spoilerPreviews: vi.fn().mockResolvedValue([]),
+    setReadingStatus: vi.fn(async (id, status) => ({ ...initial, bookId: id, status })),
+  };
+  const props = callbacks();
+  function Connected() {
+    const [owned, setOwned] = useState(initial);
+    return <Reader {...props} api={api} userId={1} book={owned} setBook={setOwned} />;
+  }
+  const actor = userEvent.setup();
+  render(<Connected />);
+  const toggle = screen.getByRole('button', { name: '독서 상태 변경' });
+  await actor.click(toggle);
+  const group = screen.getByRole('group', { name: '독서 상태 선택' });
+  expect(within(group).getByRole('button', { name: '읽는 중', pressed: true })).toBeTruthy();
+  await actor.keyboard('{Escape}');
+  expect(screen.queryByRole('group', { name: '독서 상태 선택' })).toBeNull();
+  expect(document.activeElement).toBe(toggle);
+
+  for (const [label, status] of [['읽기 전', 'NotStarted'], ['완독', 'Completed'], ['읽는 중', 'Reading']]) {
+    await actor.click(toggle);
+    await actor.click(within(screen.getByRole('group', { name: '독서 상태 선택' })).getByRole('button', { name: label }));
+    await screen.findByText(label);
+    expect(api.setReadingStatus).toHaveBeenLastCalledWith(book.bookId, status);
+  }
+  expect(screen.getByLabelText('현재 읽고 있는 페이지').value).toBe('34');
+  expect(props.refresh).toHaveBeenCalledTimes(3);
+  await actor.click(toggle);
+  await actor.click(screen.getByLabelText('현재 읽고 있는 페이지'));
+  expect(screen.queryByRole('group', { name: '독서 상태 선택' })).toBeNull();
+});
+
 it.each([1, 2])('confirms, reveals, and hides a spoiler by writer %i', async writerId => {
   const revealPath = '/api/review/15/reveal';
   const fetch = vi.fn(async path => {

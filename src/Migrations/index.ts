@@ -10,6 +10,10 @@ import { AddReviewQueryIndexes } from "./20261105140000_AddReviewQueryIndexes";
 import { AddBookLikes } from "./20261105150000_AddBookLikes";
 import { AddBookRegisteredBy } from "./20261110120000_AddBookRegisteredBy";
 
+import { AddUserBookManualCompletion } from "./20261116160000_AddUserBookManualCompletion";
+
+import { AddUserBookActiveStatus } from "./20261116171500_AddUserBookActiveStatus";
+
 // 적용 순서대로 나열 (새 마이그레이션은 아래에 추가)
 export const migrations: Migration[] = [
   InitialCreate,
@@ -22,4 +26,6 @@ export const migrations: Migration[] = [
   AddReviewQueryIndexes,
   AddBookLikes,
   AddBookRegisteredBy,
+  AddUserBookManualCompletion,
+  AddUserBookActiveStatus,
 ];

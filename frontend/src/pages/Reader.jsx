@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
-  Cover, Empty, Loading, Field, Heading, Review, ReviewContentField, ReviewEditForm,
+  Cover, Empty, Loading, Field, Review, ReviewContentField, ReviewEditForm,
   ReviewOwnerActions, blurOnWheel, isReviewContentTooLong,
 } from '../components/UI.jsx';
 import { useResource } from '../useResource.js';
@@ -20,6 +20,18 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
   const [content, setContent] = useState('');
   const tooLong = isReviewContentTooLong(content);
   const [busy, setBusy] = useState(false);
+  const [statusOpen, setStatusOpen] = useState(false);
+  const statusMenuId = useId();
+  const statusControl = useRef(null);
+  const statusToggle = useRef(null);
+  useEffect(() => {
+    if (!statusOpen) return;
+    function closeOutside(event) {
+      if (!statusControl.current?.contains(event.target)) setStatusOpen(false);
+    }
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, [statusOpen]);
   const [revision, setRevision] = useState(0);
   const reviews = useResource(signal => api.nearby(book, signal), [api, book.bookId, book.currentPage, revision]);
   const spoilers = useResource(signal => api.spoilerPreviews(book.bookId, signal), [api, book.bookId, book.currentPage, revision]);
@@ -40,6 +52,7 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
     </>} />;
   const progress = progressOf(book);
   const status = statusOf(book);
+  const canChangeStatus = progress.total === null || book.completedManually || book.activeStatusOverride;
   async function saveProgress(event) {
     event.preventDefault();
     const value = Number(currentPage);
@@ -54,6 +67,22 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
     } catch (e) { notify(e.message, true); }
     finally { setBusy(false); }
   }
+  async function changeReadingStatus(nextStatus) {
+    setStatusOpen(false);
+    statusToggle.current?.focus();
+    if (busy || nextStatus === status) return;
+    setBusy(true);
+    try {
+      setBook(await api.setReadingStatus(book.bookId, nextStatus));
+      refresh();
+      notify('독서 상태를 변경했어요.');
+    } catch (error) {
+      notify(error.message, true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function createReview(event) {
     event.preventDefault();
     if (busy || tooLong) return;
@@ -68,19 +97,59 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
     } catch (e) { notify(e.message, true); }
     finally { setBusy(false); }
   }
-  return <section className="reader-page"><div className="sr-only"><Heading title={book.title} /></div>
+  return <section className="reader-page">
     <button className="back-button" onClick={back}>{backLabel}</button>
     <div className="reader"><div className="reader-left"><div className="reader-cover-block">
       <Cover className="reader-cover" src={book.cover} title={book.title} />
-      <div className="reader-summary"><div className="reader-title">{book.title}</div><div className="reader-author">{book.author}</div>
-      {book.publisher && <div className="reader-publisher">{book.publisher}</div>}
-      {status && <span className={`status-badge status-${status}`}>{READING_STATUS_LABELS[status]}</span>}
-      <div className="reader-progress-label"><span>{progress.current ?? '?'} / {progress.total ?? '?'} 페이지</span><span>{progress.percent !== null ? `${progress.percent}%` : '계산 불가'}</span></div>
-      {progress.percent !== null ? <div className="progress" role="progressbar" aria-label={`${book.title} 독서 진행률`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent}><div className="progress-bar" style={{ width: `${progress.percent}%` }} /></div> : <p className="shelf-note">진행률 계산 불가 · 페이지 정보 없음</p>}
-      <form className="page-control" onSubmit={saveProgress}><label htmlFor="current-page">현재 읽고 있는 페이지</label>
-        <div className="page-input-row"><input id="current-page" type="number" min="0" step="1" max={book.totalPages || undefined} required value={currentPage} onChange={e => setCurrentPage(e.target.value)} onWheel={blurOnWheel} />
-          <span>/ {book.totalPages || '?'}</span></div>
-        <button className="btn-secondary btn-sm" disabled={busy}>진행도 저장 + 한줄평 새로고침</button></form></div></div>
+      <div className="reader-summary">
+        <h1 className="reader-title">{book.title}</h1>
+        <div className="reader-author">{book.author}</div>
+        {book.publisher && <div className="reader-publisher">{book.publisher}</div>}
+        {(status || canChangeStatus) && <div className="reader-status-row" ref={statusControl}
+          onKeyDown={event => {
+            if (event.key === "Escape" && statusOpen) {
+              setStatusOpen(false);
+              statusToggle.current?.focus();
+            }
+          }}
+          onBlur={event => {
+            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setStatusOpen(false);
+          }}>
+          {status && <span className={`status-badge status-${status}`}>{READING_STATUS_LABELS[status]}</span>}
+          {canChangeStatus && <div className="reader-status-control">
+            <button type="button" ref={statusToggle} className="reader-status-toggle status-NotStarted"
+              aria-label="독서 상태 변경" aria-expanded={statusOpen} aria-controls={statusOpen ? statusMenuId : undefined}
+              aria-disabled={busy} onClick={() => { if (!busy) setStatusOpen(open => !open); }}>
+              <span className="reader-status-arrow" aria-hidden="true" />
+            </button>
+            {statusOpen && <div id={statusMenuId} className="reader-status-popover" role="group" aria-label="독서 상태 선택">
+              {Object.entries(READING_STATUS_LABELS).map(([value, label]) => <button key={value} type="button"
+                className="reader-status-option" aria-pressed={status === value} onClick={() => changeReadingStatus(value)}>
+                <span className={`status-badge status-${value}`}>{label}</span>
+              </button>)}
+            </div>}
+          </div>}
+        </div>}
+        <div className="reader-progress">
+          <div className="reader-progress-label">
+            <span>{progress.current ?? '?'} / {progress.total ?? '?'} 페이지</span>
+            <span>{progress.percent !== null ? `${progress.percent}%` : '전체 페이지 정보 없음'}</span>
+          </div>
+          {progress.percent !== null && <div className="progress" role="progressbar"
+            aria-label={`${book.title} 독서 진행률`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent}>
+            <div className="progress-bar" style={{ width: `${progress.percent}%` }} />
+          </div>}
+          <form className="page-control" onSubmit={saveProgress}>
+            <label htmlFor="current-page">현재 읽고 있는 페이지</label>
+            <div className="page-input-row">
+              <input id="current-page" type="number" min="0" step="1" max={book.totalPages || undefined}
+                required value={currentPage} onChange={e => setCurrentPage(e.target.value)} onWheel={blurOnWheel} />
+              <button type="submit" className="btn-secondary reader-save-progress" disabled={busy}>진행도 저장</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
       <div className="book-information"><h2>책 정보</h2><dl><div><dt>저자</dt><dd>{book.author || '정보 없음'}</dd></div><div><dt>출판사</dt><dd>{book.publisher || '정보 없음'}</dd></div><div><dt>ISBN</dt><dd>{book.isbn13 || '정보 없음'}</dd></div><div><dt>총 페이지</dt><dd>{progress.total ?? '정보 없음'}</dd></div></dl></div></div>
       <div className="reader-main"><div className="section-card"><h2 className="section-title">이 페이지까지의 한줄평</h2><p className="section-description">현재 읽은 페이지({book.currentPage}p) 이하의 한줄평만 보여드려요. 최대 5개까지 표시해요.</p>
         {reviews.loading ? <Loading /> : reviews.error ? <Empty error onRetry={reviews.retry}>{reviews.error}</Empty> : !reviews.data.length ?

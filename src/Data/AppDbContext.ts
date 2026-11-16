@@ -21,7 +21,8 @@ export const REVIEW_COLUMNS = `
 
 export const USER_BOOK_COLUMNS = `
   "Id" AS id, "UserId" AS "userId", "BookId" AS "bookId",
-  "CurrentPage" AS "currentPage", "AddedAt" AS "addedAt"`;
+  "CurrentPage" AS "currentPage", "CompletedManually" AS "completedManually",
+  "ActiveStatusOverride" AS "activeStatusOverride", "AddedAt" AS "addedAt"`;
 
 // Npgsql 형식("Host=...;Database=...;Username=...;Password=...") 또는 postgres:// URL 파싱
 export function parseConnectionString(connectionString: string): PoolConfig {

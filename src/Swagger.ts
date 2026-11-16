@@ -91,6 +91,26 @@ export const swaggerDocument = {
         responses: ok(ref("MyBookDto")),
       },
     },
+    "/api/mybooks/{bookId}/completion": {
+      put: {
+        tags: ["MyBook"],
+        description: "전체 페이지 정보를 모르는 책의 완독 표시 또는 취소",
+        parameters: [bookIdPath],
+        requestBody: json({ type: "object", required: ["completed"], properties: { completed: { type: "boolean" } } }),
+        responses: ok(ref("MyBookDto")),
+      },
+    },
+    "/api/mybooks/{bookId}/status": {
+      put: {
+        tags: ["MyBook"],
+        description: "전체 페이지 정보를 모르는 책의 독서 상태 변경",
+        parameters: [bookIdPath],
+        requestBody: json({ type: "object", required: ["status"], properties: {
+          status: { type: "string", enum: ["NotStarted", "Reading", "Completed"] },
+        } }),
+        responses: ok(ref("MyBookDto")),
+      },
+    },
     "/api/likes": {
       get: { tags: ["Like"], description: "읽고 싶은 책 목록 (좋아요한 최신순)", responses: ok(arrayOf("LikedBookDto")) },
       post: {
@@ -208,7 +228,8 @@ export const swaggerDocument = {
         type: "object",
         properties: {
           bookId: int, title: str, author: str, totalPages: int, cover: strNull,
-          publisher: strNull, isbn13: strNull, currentPage: int,
+          publisher: strNull, isbn13: strNull, currentPage: int, completedManually: { type: "boolean" },
+          activeStatusOverride: { type: "string", nullable: true, enum: ["NotStarted", "Reading"] },
           status: { type: "string", enum: ["NotStarted", "Reading", "Completed"] }, addedAt: date,
         },
       },

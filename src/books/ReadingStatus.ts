@@ -1,10 +1,15 @@
-// 독서 상태는 저장하지 않고 현재 페이지와 총 페이지에서 계산한다.
-// 별도 컬럼으로 두면 진행도 갱신과 상태가 어긋날 수 있기 때문.
-export type ReadingStatus = "NotStarted" | "Reading" | "Completed";
+// 직접 선택한 상태를 우선 적용하고, 그 외에는 현재 페이지와 총 페이지에서 계산한다.
+export const READING_STATUSES = ["NotStarted", "Reading", "Completed"] as const;
+export type ReadingStatus = (typeof READING_STATUSES)[number];
+export type ActiveReadingStatus = Exclude<ReadingStatus, "Completed">;
 
-export function readingStatusOf(currentPage: number, totalPages: number): ReadingStatus {
+export function readingStatusOf(
+  currentPage: number, totalPages: number, completedManually = false, activeStatusOverride: ActiveReadingStatus | null = null
+): ReadingStatus {
+  if (completedManually) return "Completed";
+  if (activeStatusOverride) return activeStatusOverride;
   if (!(currentPage > 0)) return "NotStarted";
-  // 총 페이지 수를 모르는 책(0)은 완독 여부를 알 수 없으므로 읽는 중으로 본다.
+  // 총 페이지 수를 모르는 책은 진행도만으로 완독을 판정할 수 없다.
   if (totalPages > 0 && currentPage >= totalPages) return "Completed";
   return "Reading";
 }

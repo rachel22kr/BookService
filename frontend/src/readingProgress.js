@@ -8,8 +8,8 @@ export function progressOf(book) {
 
 export const READING_STATUS_LABELS = { NotStarted: '읽기 전', Reading: '읽는 중', Completed: '완독' };
 
-// The API computes status from pages (src/books/ReadingStatus.ts); derive the same way when it is absent,
-// e.g. right after an older server responds. Returns null when the current page is unknown.
+// The API returns manual or page-based status. Older responses can fall back to page-based status.
+// Without either, return null when the current page is unknown.
 export function statusOf(book) {
   if (Object.hasOwn(READING_STATUS_LABELS, book.status)) return book.status;
   const { current, total } = progressOf(book);

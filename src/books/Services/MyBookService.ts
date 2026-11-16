@@ -7,7 +7,7 @@ import { isNullOrWhiteSpace } from "../../Common/Validators/InputValidator";
 import { AddMyBookDto } from "../Dtos/AddMyBookDto";
 import { MyBookDto } from "../Dtos/MyBookDto";
 import { UpdatePageDto } from "../Dtos/UpdatePageDto";
-import { readingStatusOf } from "../ReadingStatus";
+import { readingStatusOf, ReadingStatus } from "../ReadingStatus";
 import { findOrCreateBookByIsbn } from "./BookCatalog";
 import { IBookService } from "./IBookService";
 import { IMyBookService } from "./IMyBookService";
@@ -49,14 +49,19 @@ export class MyBookService implements IMyBookService {
     const result = await this.db.query<Omit<MyBookDto, "status">>(
       `SELECT b."Id" AS "bookId", b."Title" AS title, b."Author" AS author,
               b."TotalPages" AS "totalPages", b."Cover" AS cover, b."Publisher" AS publisher,
-              b."Isbn13" AS isbn13, ub."CurrentPage" AS "currentPage", ub."AddedAt" AS "addedAt"
+              b."Isbn13" AS isbn13, ub."CurrentPage" AS "currentPage",
+              ub."CompletedManually" AS "completedManually", ub."ActiveStatusOverride" AS "activeStatusOverride",
+              ub."AddedAt" AS "addedAt"
        FROM "UserBooks" ub
        INNER JOIN "Books" b ON ub."BookId" = b."Id"
        WHERE ub."UserId" = $1
        ORDER BY ub."AddedAt" DESC`,
       [userId]
     );
-    return result.rows.map(row => ({ ...row, status: readingStatusOf(row.currentPage, row.totalPages) }));
+    return result.rows.map(row => ({
+      ...row,
+      status: readingStatusOf(row.currentPage, row.totalPages, row.completedManually, row.activeStatusOverride),
+    }));
   }
 
   async removeBook(userId: number, bookId: number): Promise<void> {
@@ -72,35 +77,68 @@ export class MyBookService implements IMyBookService {
 
     return this.withShelfLock(userId, async client => {
       const userBook = await this.findUserBook(client, userId, bookId);
-      const { rows: [book] } = await client.query<Book>(
-        `SELECT ${BOOK_COLUMNS} FROM "Books" WHERE "Id" = $1 LIMIT 1`,
-        [bookId]
-      );
-      if (!book) throw new InvalidOperationError("Sequence contains no elements");
+      const book = await this.findBook(client, bookId);
 
       if (book.totalPages > 0 && dto.currentPage > book.totalPages)
         throw new BadHttpRequestError(`페이지는 총 페이지 수(${book.totalPages})를 넘을 수 없습니다.`);
 
-      const wasCompleted = readingStatusOf(userBook.currentPage, book.totalPages) === "Completed";
-      const willBeCompleted = readingStatusOf(dto.currentPage, book.totalPages) === "Completed";
+      const wasCompleted = statusOf(userBook, book) === "Completed";
+      const willBeCompleted = readingStatusOf(dto.currentPage, book.totalPages, userBook.completedManually) === "Completed";
       if (wasCompleted && !willBeCompleted) await this.ensureActiveBookSlot(client, userId);
 
-      userBook.currentPage = dto.currentPage;
-      await client.query(`UPDATE "UserBooks" SET "CurrentPage" = $1 WHERE "Id" = $2`, [
-        userBook.currentPage,
-        userBook.id,
-      ]);
-      return toDto(book, userBook);
+      await client.query(
+        `UPDATE "UserBooks" SET "CurrentPage" = $1, "ActiveStatusOverride" = NULL WHERE "Id" = $2`,
+        [dto.currentPage, userBook.id]
+      );
+      return toDto(book, { ...userBook, currentPage: dto.currentPage, activeStatusOverride: null });
     });
   }
 
+  async setCompletion(userId: number, bookId: number, completed: boolean): Promise<MyBookDto> {
+    return this.withShelfLock(userId, async client => {
+      const userBook = await this.findUserBook(client, userId, bookId);
+      const book = await this.findBook(client, bookId);
+      if (userBook.completedManually === completed) return toDto(book, userBook);
+      return this.saveReadingStatus(client, userBook, book, completed ? "Completed" : null);
+    });
+  }
+
+  async setReadingStatus(userId: number, bookId: number, status: ReadingStatus): Promise<MyBookDto> {
+    return this.withShelfLock(userId, async client => {
+      const userBook = await this.findUserBook(client, userId, bookId);
+      const book = await this.findBook(client, bookId);
+      return this.saveReadingStatus(client, userBook, book, status);
+    });
+  }
+
+  private async saveReadingStatus(
+    client: PoolClient, userBook: UserBook, book: Book, status: ReadingStatus | null
+  ): Promise<MyBookDto> {
+    if (status !== null && book.totalPages > 0 && !userBook.completedManually && !userBook.activeStatusOverride)
+      throw new BadHttpRequestError("전체 페이지 정보가 없는 책은 독서 상태를 직접 바꿀 수 있습니다.");
+
+    const updated = {
+      ...userBook,
+      completedManually: status === "Completed",
+      activeStatusOverride: status === "Completed" ? null : status,
+    };
+    if (statusOf(userBook, book) === "Completed" && statusOf(updated, book) !== "Completed")
+      await this.ensureActiveBookSlot(client, userBook.userId);
+
+    await client.query(
+      `UPDATE "UserBooks" SET "CompletedManually" = $1, "ActiveStatusOverride" = $2 WHERE "Id" = $3`,
+      [updated.completedManually, updated.activeStatusOverride, userBook.id]
+    );
+    return toDto(book, updated);
+  }
+
   private async ensureActiveBookSlot(db: Pick<AppDbContext, "query">, userId: number): Promise<void> {
-    // As in readingStatusOf, a book with unknown total pages cannot count as completed.
     const { rows: [{ count }] } = await db.query<{ count: number }>(
       `SELECT COUNT(*)::int AS count
        FROM "UserBooks" ub
        INNER JOIN "Books" b ON b."Id" = ub."BookId"
-       WHERE ub."UserId" = $1 AND (b."TotalPages" <= 0 OR ub."CurrentPage" < b."TotalPages")`,
+       WHERE ub."UserId" = $1 AND NOT ub."CompletedManually"
+         AND (ub."ActiveStatusOverride" IS NOT NULL OR b."TotalPages" <= 0 OR ub."CurrentPage" < b."TotalPages")`,
       [userId]
     );
     if (count >= MAX_ACTIVE_BOOKS)
@@ -124,6 +162,14 @@ export class MyBookService implements IMyBookService {
     }
   }
 
+  private async findBook(client: PoolClient, bookId: number): Promise<Book> {
+    const { rows: [book] } = await client.query<Book>(
+      `SELECT ${BOOK_COLUMNS} FROM "Books" WHERE "Id" = $1 LIMIT 1`, [bookId]
+    );
+    if (!book) throw new InvalidOperationError("Sequence contains no elements");
+    return book;
+  }
+
   private async findUserBook(client: PoolClient, userId: number, bookId: number): Promise<UserBook> {
     const { rows: [userBook] } = await client.query<UserBook>(
       `SELECT ${USER_BOOK_COLUMNS} FROM "UserBooks" WHERE "UserId" = $1 AND "BookId" = $2 LIMIT 1`,
@@ -132,6 +178,10 @@ export class MyBookService implements IMyBookService {
     if (!userBook) throw new InvalidOperationError("위시리스트에 없는 책입니다.");
     return userBook;
   }
+}
+
+function statusOf(userBook: UserBook, book: Book): ReadingStatus {
+  return readingStatusOf(userBook.currentPage, book.totalPages, userBook.completedManually, userBook.activeStatusOverride);
 }
 
 function toDto(book: Book, userBook: UserBook): MyBookDto {
@@ -144,7 +194,9 @@ function toDto(book: Book, userBook: UserBook): MyBookDto {
     publisher: book.publisher,
     isbn13: book.isbn13,
     currentPage: userBook.currentPage,
-    status: readingStatusOf(userBook.currentPage, book.totalPages),
+    completedManually: userBook.completedManually,
+    activeStatusOverride: userBook.activeStatusOverride,
+    status: statusOf(userBook, book),
     addedAt: userBook.addedAt,
   };
 }

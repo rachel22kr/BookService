@@ -97,7 +97,9 @@ interface MyBookDto {
   totalPages: number;            // 0이면 페이지 수 모름
   cover: string | null; publisher: string | null; isbn13: string | null;
   currentPage: number;           // 0부터 시작
-  status: "NotStarted" | "Reading" | "Completed"; // 페이지로 계산한 독서 상태 (저장 안 함)
+  completedManually: boolean; // 직접 완독 표시
+  activeStatusOverride: "NotStarted" | "Reading" | null; // 직접 선택한 진행 중 상태
+  status: "NotStarted" | "Reading" | "Completed"; // 직접 완독 표시와 페이지로 계산한 독서 상태
   addedAt: string;
 }
 
@@ -282,12 +284,15 @@ POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/
 | POST | `/api/mybooks` | `{ isbn13 }` | `200 MyBookDto` |
 | DELETE | `/api/mybooks/{bookId}` | - | `204` |
 | PATCH | `/api/mybooks/{bookId}/page` | `{ currentPage }` | `200 MyBookDto` |
+| PUT | `/api/mybooks/{bookId}/completion` | `{ completed: boolean }` | `200 MyBookDto` |
+| PUT, `/api/mybooks/{bookId}/status`, `{ status }`, `200 MyBookDto` |
 
 규칙
 - 책장은 사용자당 **읽기 전과 읽는 중을 합쳐 최대 3권**. 완독한 책은 한도에서 제외한다.
 - 책장 추가 시 DB에 없는 책이면 카카오(제목·저자·표지)와 국립중앙도서관(페이지 수·장르)을 함께 조회해 `Books`에 저장한다 (ISBN13 기준 중복 제거). 국립중앙도서관이 실패하거나 키가 없으면 `totalPages=0`, 장르 없이 저장하고 나중에 보정 스크립트로 채운다 (7.1). 카카오 장애는 그대로 502/504.
 - `currentPage`는 0 이상, `totalPages`가 0보다 크면 그 이하. 완독한 책을 읽기 전이나 읽는 중으로 되돌릴 때도 한도를 적용한다.
-- `status`는 응답마다 계산한다: `currentPage`가 0이면 `NotStarted`(읽기 전), `totalPages`가 0보다 크고 `currentPage >= totalPages`면 `Completed`(완독), 그 외는 `Reading`(읽는 중). 페이지 수를 모르는 책(`totalPages` 0)은 완독으로 판정하지 않는다.
+- `status`는 응답마다 계산한다. 직접 완독 표시나 직접 선택한 읽기 상태가 있으면 우선 적용한다. 그 외에는 `currentPage`가 0이면 `NotStarted`(읽기 전), `totalPages`가 0보다 크고 `currentPage >= totalPages`면 `Completed`, 나머지는 `Reading`(읽는 중)이다.
+- 전체 페이지 수를 모르는 책은 읽기 전, 읽는 중, 완독을 직접 선택할 수 있다. 현재 페이지는 유지한다. 진행도를 저장하면 직접 선택한 읽기 전·읽는 중 표시는 페이지 기준으로 다시 계산되고, 직접 완독 표시는 상태를 바꿀 때까지 유지된다. 완독에서 읽기 전 또는 읽는 중으로 바꾸면 3권 한도를 확인한다.
 
 주요 오류 (모두 `400 { message }`)
 - 읽기 전과 읽는 중인 책은 합쳐서 최대 3권까지 담을 수 있습니다.

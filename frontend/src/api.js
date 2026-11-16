@@ -72,6 +72,8 @@ export function createApi(token, onExpired, isCurrent = () => true) {
     like: (isbn13) => request('/api/likes', { method: 'POST', body: { isbn13 } }),
     unlike: (id) => request(`/api/likes/${id}`, { method: 'DELETE' }),
     updatePage: (id, currentPage) => request(`/api/mybooks/${id}/page`, { method: 'PATCH', body: { currentPage } }),
+    setCompletion: (id, completed) => request(`/api/mybooks/${id}/completion`, { method: 'PUT', body: { completed } }),
+    setReadingStatus: (id, status) => request(`/api/mybooks/${id}/status`, { method: 'PUT', body: { status } }),
     nearby: (book, signal) => request(`/api/review/near?bookId=${book.bookId}&currentPage=${book.currentPage}&take=5`, { signal }),
     spoilerPreviews: (bookId, signal) => request(`/api/review/spoilers?bookId=${bookId}`, { signal }),
     revealReview: (id, signal) => request(`/api/review/${id}/reveal`, { method: 'POST', body: { confirmed: true }, signal }),

@@ -48,6 +48,18 @@ test('frontend to Express HTTP contracts (service doubles; not a real DB integra
       saved = { ...shelfBook }; return saved;
     },
     updatePage: async (id, bookId, dto) => { ids.push(id); assert.equal(bookId, 7); saved = { ...saved, currentPage: dto.currentPage }; return saved; },
+    setReadingStatus: async (id, bookId, status) => {
+      ids.push(id);
+      assert.equal(bookId, 7);
+      saved = { ...saved, status };
+      return saved;
+    },
+    setCompletion: async (id, bookId, completed) => {
+      ids.push(id);
+      assert.equal(bookId, 7);
+      saved = { ...saved, completedManually: completed, status: completed ? 'Completed' : 'Reading' };
+      return saved;
+    },
     removeBook: async (id, bookId) => { ids.push(id); assert.equal(bookId, 7); saved = null; },
   };
   const review = { id: 10, bookId: 7, writerId: 1, page: 20, content: 'Fixture review', createdAt: new Date().toISOString() };
@@ -103,6 +115,14 @@ test('frontend to Express HTTP contracts (service doubles; not a real DB integra
       assert.equal((await api.add(providerBook.isbn13)).bookId, 7);
       await assert.rejects(api.add(providerBook.isbn13), { message: '이미 위시리스트에 등록된 책입니다.' });
       assert.equal((await api.updatePage(7, 20)).currentPage, 20);
+      await assert.rejects(api.setCompletion(7, "true"), error => error.status === 400);
+      assert.equal((await api.setCompletion(7, true)).status, 'Completed');
+      const undone = await api.setCompletion(7, false);
+      assert.equal(undone.completedManually, false);
+      assert.equal(undone.currentPage, 20);
+      await assert.rejects(api.setReadingStatus(7, 'unknown'), error => error.status === 400);
+      assert.equal((await api.setReadingStatus(7, 'NotStarted')).status, 'NotStarted');
+      assert.equal((await api.setReadingStatus(7, 'Reading')).currentPage, 20);
       assert.equal((await api.shelf())[0].currentPage, 20);
       assert.equal(await api.remove(7), null);
       assert.deepEqual(await api.shelf(), []);
@@ -129,7 +149,7 @@ test('frontend to Express HTTP contracts (service doubles; not a real DB integra
     });
     for (const [label, credential] of [['missing', undefined], ['invalid', 'invalid-fixture'], ['expired', jwt.sign({ sub: '1' }, key, { expiresIn: -601 })]]) {
       await t.test(`${label} token rejects all protected frontend endpoints`, async () => {
-        const routes = [['GET', '/api/mybooks'], ['POST', '/api/mybooks'], ['DELETE', '/api/mybooks/7'], ['PATCH', '/api/mybooks/7/page'], ['GET', '/api/review/near'], ['GET', '/api/review/mine'], ['POST', '/api/review'], ['PATCH', '/api/review/10'], ['DELETE', '/api/review/10']];
+        const routes = [['GET', '/api/mybooks'], ['POST', '/api/mybooks'], ['DELETE', '/api/mybooks/7'], ['PATCH', '/api/mybooks/7/page'], ['PUT', '/api/mybooks/7/completion'], ['PUT', '/api/mybooks/7/status'], ['GET', '/api/review/near'], ['GET', '/api/review/mine'], ['POST', '/api/review'], ['PATCH', '/api/review/10'], ['DELETE', '/api/review/10']];
         for (const [method, route] of routes) {
           const res = await nativeFetch(base + route, { method, headers: credential ? { Authorization: `Bearer ${credential}` } : {} });
           assert.equal(res.status, 401, route);
