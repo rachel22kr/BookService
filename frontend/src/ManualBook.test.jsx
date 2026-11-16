@@ -71,11 +71,11 @@ describe('manual book registration', () => {
   });
 
   it('reports a registered book that could not be added to a full shelf', async () => {
-    const { actor } = setup({ add: vi.fn().mockRejectedValue(new Error('책장에는 최대 3권까지 담을 수 있습니다.')), registerBook: vi.fn().mockResolvedValue({ ...registered, source: 'existing' }) });
+    const { actor } = setup({ add: vi.fn().mockRejectedValue(new Error('읽기 전과 읽는 중인 책은 합쳐서 최대 3권까지 담을 수 있습니다.')), registerBook: vi.fn().mockResolvedValue({ ...registered, source: 'existing' }) });
     await openForm(actor);
     await fill(actor, filled);
     await actor.click(screen.getByRole('button', { name: '등록하고 책장에 추가' }));
     await waitFor(() => expect(screen.getByRole('alert').textContent)
-      .toBe('이미 등록된 책이에요. 다만 책장에는 추가하지 못했어요: 책장에는 최대 3권까지 담을 수 있습니다.'));
+      .toBe('이미 등록된 책이에요. 다만 책장에는 추가하지 못했어요: 읽기 전과 읽는 중인 책은 합쳐서 최대 3권까지 담을 수 있습니다.'));
   });
 });

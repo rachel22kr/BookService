@@ -13,7 +13,7 @@ const LIKED_BOOK_COLUMNS = `
   b."Isbn13" AS isbn13, bl."CreatedAt" AS "likedAt",
   EXISTS (SELECT 1 FROM "UserBooks" ub WHERE ub."UserId" = bl."UserId" AND ub."BookId" = bl."BookId") AS "inShelf"`;
 
-// 읽고 싶은 책(책 좋아요). 책장(최대 3권)과 별개이며 개수 제한 없음.
+// 읽고 싶은 책(책 좋아요). 책장(읽기 전과 읽는 중 합계 최대 3권)과 별개이며 개수 제한 없음.
 // 좋아요/취소는 반복해도 결과가 같음 (프론트는 하트 상태에 맞춰 요청만 보내면 됨)
 export class LikeService implements ILikeService {
   constructor(private readonly db: AppDbContext, private readonly bookService: IBookService) {}

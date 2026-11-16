@@ -211,7 +211,7 @@ describe('search and add books', () => {
     expect(api.add).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['책장에는 최대 3권까지 담을 수 있습니다.', '서버에 연결할 수 없습니다.'])('shows an add failure and allows retry without claiming ownership: %s', async message => {
+  it.each(['읽기 전과 읽는 중인 책은 합쳐서 최대 3권까지 담을 수 있습니다.', '서버에 연결할 수 없습니다.'])('shows an add failure and allows retry without claiming ownership: %s', async message => {
     const { actor, api, refresh, notify } = setup({ add: vi.fn().mockRejectedValueOnce(new Error(message)).mockResolvedValueOnce({ ...book, bookId: 1 }) });
     await search(actor);
     await actor.click(await screen.findByRole('button', { name: '+ 내 책장에 추가' }));
