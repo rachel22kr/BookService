@@ -52,14 +52,24 @@ export class TasteService {
   }
 
   async getProfile(userId: number): Promise<TasteProfileDto> {
-    const [preferred, vectors] = await Promise.all([this.getPreferredGenres(userId), this.loadVectors()]);
-    const mine = vectors.get(userId);
-    const ranked = rankGenres(mine);
+    const [preferences, vectors] = await Promise.all([this.loadPreferredGenres(), this.loadVectors()]);
+    const preferred = preferences.get(userId) ?? [];
+
+    // The profile summarizes saved choices. Recommendation scores still use all reading activity.
+    const profileVectors = new Map(vectors);
+    for (const [id, genres] of preferences) {
+      const activity = vectors.get(id);
+      profileVectors.set(id, new Map(genres.map(genre => [
+        genre, activity?.get(genre) ?? TASTE_WEIGHTS.preferredGenre,
+      ])));
+    }
+
+    const ranked = rankGenres(profileVectors.get(userId));
     const total = ranked.reduce((sum, g) => sum + g.weight, 0);
-    const myTop = topGenre(mine);
+    const myTop = ranked[0]?.genre ?? null;
 
     let memberCount = 0;
-    if (myTop) for (const vec of vectors.values()) if (topGenre(vec) === myTop) memberCount++;
+    if (myTop) for (const vec of profileVectors.values()) if (topGenre(vec) === myTop) memberCount++;
 
     return {
       preferredGenres: preferred,
@@ -123,12 +133,18 @@ export class TasteService {
     });
   }
 
-  private async getPreferredGenres(userId: number): Promise<string[]> {
-    const result = await this.db.query<{ genre: string }>(
-      `SELECT "Genre" AS genre FROM "UserPreferredGenres" WHERE "UserId" = $1 ORDER BY "CreatedAt", "Id"`,
-      [userId]
+  private async loadPreferredGenres(): Promise<Map<number, string[]>> {
+    const { rows } = await this.db.query<{ userId: number; genre: string }>(
+      `SELECT "UserId" AS "userId", "Genre" AS genre FROM "UserPreferredGenres"
+       ORDER BY "UserId", "CreatedAt", "Id"`
     );
-    return result.rows.map((r) => r.genre);
+    const preferences = new Map<number, string[]>();
+    for (const { userId, genre } of rows) {
+      const genres = preferences.get(userId) ?? [];
+      genres.push(genre);
+      preferences.set(userId, genres);
+    }
+    return preferences;
   }
 
   private async loadVectors() {

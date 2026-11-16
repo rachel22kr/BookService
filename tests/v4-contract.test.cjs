@@ -8,7 +8,44 @@ const express = require('express');
 const jwt = require('jsonwebtoken');
 const { createAuthentication } = require('../dist/Common/Http/Authentication');
 const { TasteController } = require('../dist/taste/Controllers/TasteController');
+const { TasteService } = require('../dist/taste/Services/TasteService');
 const { LibraryController } = require('../dist/books/Controllers/LibraryController');
+
+test('taste profiles limit groups and shares to saved genres while recommendations use reading activity', async () => {
+  const preferences = [
+    { userId: 1, genre: '소설' },
+    { userId: 1, genre: '에세이' },
+    { userId: 2, genre: '철학·심리' },
+  ];
+  const activity = [
+    { userId: 1, genre: '소설', weight: 4 },
+    { userId: 1, genre: '에세이', weight: 4 },
+    { userId: 1, genre: '철학·심리', weight: 10 },
+    { userId: 2, genre: '철학·심리', weight: 3 },
+    { userId: 2, genre: '소설', weight: 5 },
+    { userId: 3, genre: '철학·심리', weight: 5 },
+  ];
+  const service = new TasteService({
+    async query(sql) {
+      if (sql.includes('GROUP BY')) return { rows: activity };
+      if (sql.includes('FROM "UserPreferredGenres"')) return { rows: preferences };
+      if (sql.includes('FROM "Books"')) return { rows: [{ id: 1, genre: '철학·심리' }] };
+      return { rows: [] };
+    },
+  });
+
+  const profile = await service.getProfile(1);
+  assert.deepEqual(profile.preferredGenres, ['소설', '에세이']);
+  assert.deepEqual(profile.topGenres, [
+    { genre: '소설', share: 0.5 },
+    { genre: '에세이', share: 0.5 },
+  ]);
+  assert.deepEqual(profile.group, { genre: '소설', memberCount: 1 });
+  assert.deepEqual((await service.getProfile(3)).group, { genre: '철학·심리', memberCount: 2 });
+
+  const [recommended] = await service.getRecommendations(1, 10);
+  assert.equal(recommended.genre, '철학·심리');
+});
 
 test('v4 frontend methods match production public/taste controllers (service doubles)', async t => {
   const profile = { group: { genre: 'Novel', memberCount: 4 }, similarReaderCount: 3, preferredGenres: [], topGenres: [{ genre: 'Novel', share: 0.8 }] };

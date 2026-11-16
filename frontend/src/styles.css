@@ -516,6 +516,11 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .recommend { margin-top:28px; }
 .section-heading { display:flex; justify-content:space-between; gap:15px; align-items:center; border-bottom:1px solid var(--line); margin-bottom:14px; padding-bottom:10px; }
 .section-heading h2 { font-size:21px; }
+.recommendation-heading { position:relative; display:flex; align-items:center; gap:8px; }
+.recommendation-help-button { flex:none; display:grid; place-items:center; width:24px; height:24px; padding:0; border:1px solid var(--line); border-radius:50%; background:#fff; color:var(--muted); font-size:12px; font-weight:700; }
+.recommendation-help-button:hover, .recommendation-help-button[aria-expanded=true] { border-color:#adb3b5; background:#f4f5f5; }
+.recommendation-help { position:absolute; z-index:2; top:calc(100% + 7px); left:0; width:min(280px,calc(100vw - 40px)); padding:12px; border:1px solid var(--line); border-radius:6px; background:#fff; box-shadow:0 4px 14px #0002; font-size:13px; }
+.recommendation-help p + p { margin-top:6px; color:var(--muted); }
 .taste-profile { padding:16px; background:#f4f8f7; margin-bottom:20px; font-size:14px; }
 .profile-page > .page-title { margin-bottom: 20px; }
 .profile-account {
@@ -593,12 +598,15 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .spoiler-mask span { width: min(240px, 90%); height: 6px; border-radius: 999px; background: #b8c8c5; }
 .spoiler-mask span:last-child { width: min(165px, 66%); }
 .recommendation-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:24px; }
-.recommendation-card { display:flex; flex-direction:column; gap:8px; min-width:0; }
+.recommendation-card { display:flex; flex-direction:column; gap:8px; min-width:0; text-align:center; }
 .cover-link { border:0; background:none; padding:0; align-self:flex-start; }
+.recommendation-card > .cover-link { align-self:center; max-width:100%; }
 .recommendation-cover { width:130px; height:180px; object-fit:contain; background:#f3f3ef; border:1px solid var(--line); }
-.recommendation-card>.title-link { font-weight:700; }
+.v4 .recommendation-card > .title-link { text-align:center; font-weight:700; }
+.v4 .recommendation-card > .title-link:hover { text-decoration:none; }
 .recommendation-card .muted { font-size:13px; color:var(--muted); }
-.recommendation-reasons { padding-left:18px; font-size:12px; color:var(--muted); flex:1; overflow-wrap:anywhere; }
+.recommendation-reasons { padding:0; list-style:none; font-size:12px; color:var(--muted); flex:1; overflow-wrap:anywhere; }
+.v4 .recommendation-card > .btn-secondary { align-self:center; width:calc(100% - 16px); padding-inline:8px; }
 .v4 .search-bar {
   max-width: 720px;
   margin: 18px 0 26px;

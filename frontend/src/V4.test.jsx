@@ -37,6 +37,15 @@ it('loads real reading progress and taste group, reasons, and counts on home', a
   expect(await screen.findByText('비슷한 독자가 읽은 책')).toBeTruthy();
   expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('10');
   expect(screen.getByRole('button', { name: '✓ 내 책장에 있음' }).disabled).toBe(true);
+  const actor = userEvent.setup();
+  const help = screen.getByRole('button', { name: '도서 추천 안내' });
+  expect(help.getAttribute('aria-expanded')).toBe('false');
+  await actor.click(help);
+  expect(help.getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getByText(/선호 장르를 고르거나 책장에 책을 두 권 이상/)).toBeTruthy();
+  await actor.keyboard('{Escape}');
+  expect(help.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByText(/선호 장르를 고르거나 책장에 책을 두 권 이상/)).toBeNull();
 });
 
 it('distinguishes no taste, no recommendations, pending reads, errors and retry', async () => {
@@ -50,7 +59,7 @@ it('distinguishes no taste, no recommendations, pending reads, errors and retry'
   await act(async () => reject(new Error('추천 서버 오류')));
   expect(screen.getByRole('alert').textContent).toContain('추천 서버 오류');
   await actor.click(screen.getByRole('button', { name: '다시 시도' }));
-  await screen.findByText(/현재 추천할 도서가 없어요/);
+  await screen.findByText('마이페이지에서 선호 장르를 고르거나 책장에 책을 두 권 이상 담아보세요.');
   expect(api.recommendations).toHaveBeenCalledTimes(2);
 });
 
@@ -64,7 +73,7 @@ it('retries the profile independently and ignores obsolete recommendation respon
   await screen.findByText('소설 취향 그룹');
   const next = { taste: vi.fn().mockResolvedValue(profile), recommendations: vi.fn().mockResolvedValue([]) };
   view.rerender(<Recommendations {...props} api={next} />);
-  await screen.findByText(/현재 추천할 도서가 없어요/);
+  await screen.findByText('마이페이지에서 선호 장르를 고르거나 책장에 책을 두 권 이상 담아보세요.');
   await act(async () => finish([suggestion]));
   expect(old.recommendations.mock.calls[0][0].aborted).toBe(true);
   expect(screen.queryByText(suggestion.title)).toBeNull();

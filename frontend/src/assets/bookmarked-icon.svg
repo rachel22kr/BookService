@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 26 26" role="img" aria-labelledby="title">
+  <title id="title">BookMarked</title>
+  <rect width="26" height="26" rx="5" fill="#08716b" />
+  <path d="M8 6h10v14l-5-3.64L8 20Z" fill="#fff" />
+</svg>

@@ -1,0 +1,25 @@
+{
+  "id": "/",
+  "name": "BookMarked",
+  "short_name": "BookMarked",
+  "lang": "ko",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#08716b",
+  "background_color": "#ffffff",
+  "icons": [
+    {
+      "src": "/icons/bookmarked-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/bookmarked-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
