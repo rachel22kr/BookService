@@ -1,0 +1,371 @@
+{
+  "runId": "mwiskl8e",
+  "base": "http://127.0.0.1:18089",
+  "startedAt": "2026-11-16T04:57:05.918Z",
+  "checks": [
+    {
+      "name": "이메일 인증 → 회원가입",
+      "pass": true,
+      "detail": "20명"
+    },
+    {
+      "name": "카카오 검색",
+      "pass": true,
+      "detail": "검색어 10개 중 10개 결과 있음"
+    },
+    {
+      "name": "책장 추가 (카카오 ISBN 조회)",
+      "pass": true,
+      "detail": "38권"
+    },
+    {
+      "name": "책장 추가 시 페이지 수",
+      "pass": true,
+      "detail": "예: 소년이 온다 totalPages=0 (국립중앙도서관 키 없으면 0)"
+    },
+    {
+      "name": "진행도 갱신 · 한줄평 작성",
+      "pass": true,
+      "detail": "한줄평 38개"
+    },
+    {
+      "name": "가까운 한줄평 조회 (카운트 필드 포함)",
+      "pass": true,
+      "detail": "3개"
+    },
+    {
+      "name": "19명이 동시에 좋아요",
+      "pass": true,
+      "detail": "likeCount=19"
+    },
+    {
+      "name": "한 사용자가 같은 공감을 30번 동시에",
+      "pass": true,
+      "detail": "empathyCount=1"
+    },
+    {
+      "name": "취소·추가가 뒤섞인 동시 요청 후 카운트 = 실제 기록 수",
+      "pass": true,
+      "detail": "likeCount=10, 기록 10"
+    },
+    {
+      "name": "자기 한줄평 반응 차단",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "취향 요약 · 추천",
+      "pass": true,
+      "detail": "선호 소설/에세이, 그룹 소설, 추천 5권"
+    }
+  ],
+  "latency": [
+    {
+      "name": "GET /api/mybooks",
+      "concurrency": 1,
+      "requests": 100,
+      "errors": 0,
+      "rps": 454.1,
+      "p50": 2,
+      "p95": 3,
+      "p99": 3,
+      "max": 3,
+      "statuses": {
+        "200": 100
+      }
+    },
+    {
+      "name": "GET /api/review/near",
+      "concurrency": 1,
+      "requests": 100,
+      "errors": 0,
+      "rps": 467.6,
+      "p50": 2,
+      "p95": 3,
+      "p99": 3,
+      "max": 3,
+      "statuses": {
+        "200": 100
+      }
+    },
+    {
+      "name": "PUT 반응(좋아요)",
+      "concurrency": 1,
+      "requests": 100,
+      "errors": 0,
+      "rps": 432.3,
+      "p50": 2,
+      "p95": 3,
+      "p99": 3,
+      "max": 3,
+      "statuses": {
+        "200": 100
+      }
+    },
+    {
+      "name": "GET /api/taste/recommendations",
+      "concurrency": 1,
+      "requests": 100,
+      "errors": 0,
+      "rps": 405.3,
+      "p50": 2,
+      "p95": 3,
+      "p99": 4,
+      "max": 4,
+      "statuses": {
+        "200": 100
+      }
+    },
+    {
+      "name": "GET /api/mybooks",
+      "concurrency": 10,
+      "requests": 100,
+      "errors": 0,
+      "rps": 3602.8,
+      "p50": 2,
+      "p95": 4,
+      "p99": 5,
+      "max": 5,
+      "statuses": {
+        "200": 100
+      }
+    },
+    {
+      "name": "GET /api/review/near",
+      "concurrency": 10,
+      "requests": 100,
+      "errors": 0,
+      "rps": 3694.2,
+      "p50": 3,
+      "p95": 4,
+      "p99": 4,
+      "max": 4,
+      "statuses": {
+        "200": 100
+      }
+    },
+    {
+      "name": "PUT 반응(좋아요)",
+      "concurrency": 10,
+      "requests": 100,
+      "errors": 0,
+      "rps": 3240,
+      "p50": 3,
+      "p95": 5,
+      "p99": 5,
+      "max": 5,
+      "statuses": {
+        "200": 100
+      }
+    },
+    {
+      "name": "GET /api/taste/recommendations",
+      "concurrency": 10,
+      "requests": 100,
+      "errors": 0,
+      "rps": 2526.3,
+      "p50": 4,
+      "p95": 5,
+      "p99": 6,
+      "max": 6,
+      "statuses": {
+        "200": 100
+      }
+    },
+    {
+      "name": "GET /api/mybooks",
+      "concurrency": 50,
+      "requests": 500,
+      "errors": 0,
+      "rps": 5010.2,
+      "p50": 9,
+      "p95": 12,
+      "p99": 29,
+      "max": 35,
+      "statuses": {
+        "200": 500
+      }
+    },
+    {
+      "name": "GET /api/review/near",
+      "concurrency": 50,
+      "requests": 500,
+      "errors": 0,
+      "rps": 4744.1,
+      "p50": 10,
+      "p95": 13,
+      "p99": 16,
+      "max": 16,
+      "statuses": {
+        "200": 500
+      }
+    },
+    {
+      "name": "PUT 반응(좋아요)",
+      "concurrency": 50,
+      "requests": 500,
+      "errors": 0,
+      "rps": 4609.2,
+      "p50": 10,
+      "p95": 13,
+      "p99": 14,
+      "max": 15,
+      "statuses": {
+        "200": 500
+      }
+    },
+    {
+      "name": "GET /api/taste/recommendations",
+      "concurrency": 50,
+      "requests": 500,
+      "errors": 0,
+      "rps": 2782.8,
+      "p50": 17,
+      "p95": 20,
+      "p99": 22,
+      "max": 24,
+      "statuses": {
+        "200": 500
+      }
+    },
+    {
+      "name": "GET /api/library/search (카카오)",
+      "concurrency": 1,
+      "requests": 30,
+      "errors": 0,
+      "rps": 11.2,
+      "p50": 84,
+      "p95": 133,
+      "p99": 174,
+      "max": 174,
+      "statuses": {
+        "200": 30
+      }
+    },
+    {
+      "name": "GET /api/library/search (카카오)",
+      "concurrency": 5,
+      "requests": 30,
+      "errors": 0,
+      "rps": 40.9,
+      "p50": 101,
+      "p95": 260,
+      "p99": 261,
+      "max": 261,
+      "statuses": {
+        "200": 30
+      }
+    }
+  ],
+  "scale": [
+    {
+      "name": "추천 (사용자 220명)",
+      "concurrency": 1,
+      "requests": 30,
+      "errors": 0,
+      "rps": 246,
+      "p50": 4,
+      "p95": 7,
+      "p99": 8,
+      "max": 8,
+      "statuses": {
+        "200": 30
+      },
+      "users": 220,
+      "shelf": 634,
+      "reviews": 435,
+      "books": 310
+    },
+    {
+      "name": "추천 (사용자 220명)",
+      "concurrency": 10,
+      "requests": 100,
+      "errors": 0,
+      "rps": 651.1,
+      "p50": 15,
+      "p95": 18,
+      "p99": 19,
+      "max": 26,
+      "statuses": {
+        "200": 100
+      },
+      "users": 220,
+      "shelf": 634,
+      "reviews": 435,
+      "books": 310
+    },
+    {
+      "name": "추천 (사용자 1020명)",
+      "concurrency": 1,
+      "requests": 30,
+      "errors": 0,
+      "rps": 139.8,
+      "p50": 7,
+      "p95": 8,
+      "p99": 9,
+      "max": 9,
+      "statuses": {
+        "200": 30
+      },
+      "users": 1020,
+      "shelf": 3018,
+      "reviews": 2025,
+      "books": 310
+    },
+    {
+      "name": "추천 (사용자 1020명)",
+      "concurrency": 10,
+      "requests": 100,
+      "errors": 0,
+      "rps": 222.9,
+      "p50": 43,
+      "p95": 55,
+      "p99": 56,
+      "max": 61,
+      "statuses": {
+        "200": 100
+      },
+      "users": 1020,
+      "shelf": 3018,
+      "reviews": 2025,
+      "books": 310
+    },
+    {
+      "name": "추천 (사용자 3020명)",
+      "concurrency": 1,
+      "requests": 30,
+      "errors": 0,
+      "rps": 67.6,
+      "p50": 15,
+      "p95": 16,
+      "p99": 19,
+      "max": 19,
+      "statuses": {
+        "200": 30
+      },
+      "users": 3020,
+      "shelf": 8978,
+      "reviews": 5998,
+      "books": 310
+    },
+    {
+      "name": "추천 (사용자 3020명)",
+      "concurrency": 10,
+      "requests": 100,
+      "errors": 0,
+      "rps": 78.7,
+      "p50": 123,
+      "p95": 156,
+      "p99": 163,
+      "max": 174,
+      "statuses": {
+        "200": 100
+      },
+      "users": 3020,
+      "shelf": 8978,
+      "reviews": 5998,
+      "books": 310
+    }
+  ],
+  "finishedAt": "2026-11-16T04:57:20.443Z"
+}

@@ -1,0 +1,126 @@
+{
+  "base": "https://bookmarked-6djh.onrender.com",
+  "measuredAt": "2026-11-16T04:41:40.003Z",
+  "checks": [
+    {
+      "name": "/",
+      "pass": true,
+      "detail": {
+        "status": 200,
+        "expected": 200
+      }
+    },
+    {
+      "name": "HTML assets present",
+      "pass": true,
+      "detail": {
+        "count": 2
+      }
+    },
+    {
+      "name": "/react-assets/index-CZqFEp50.js",
+      "pass": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "/react-assets/index-DCDzuFCa.css",
+      "pass": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "/swagger/v1/swagger.json",
+      "pass": true,
+      "detail": {
+        "status": 200,
+        "expected": 200
+      }
+    },
+    {
+      "name": "/api/mybooks",
+      "pass": true,
+      "detail": {
+        "status": 401,
+        "expected": 401
+      }
+    },
+    {
+      "name": "/api/taste/me",
+      "pass": true,
+      "detail": {
+        "status": 401,
+        "expected": 401,
+        "recheckedAt": "2026-11-16T04:42:10.183Z"
+      }
+    },
+    {
+      "name": "/api/library/search?keyword=",
+      "pass": true,
+      "detail": {
+        "status": 400,
+        "expected": 400
+      }
+    },
+    {
+      "name": "/api/library/",
+      "pass": true,
+      "detail": {
+        "status": 200,
+        "expected": 200
+      }
+    },
+    {
+      "name": "ISBN lookup 9788936434120",
+      "pass": true,
+      "detail": {
+        "status": 200,
+        "totalPages": 0,
+        "genre": "문학",
+        "ms": 910
+      }
+    },
+    {
+      "name": "ISBN lookup 9788936433598",
+      "pass": true,
+      "detail": {
+        "status": 200,
+        "totalPages": 0,
+        "genre": "문학",
+        "ms": 457
+      }
+    },
+    {
+      "name": "Google OAuth start (login not completed)",
+      "pass": true,
+      "detail": {
+        "status": 302,
+        "authorizationHost": "accounts.google.com",
+        "redirectUri": "https://bookmarked-6djh.onrender.com/api/auth/oauth/google/callback",
+        "expectedRedirect": "https://bookmarked-6djh.onrender.com/api/auth/oauth/google/callback"
+      }
+    }
+  ],
+  "latency": [
+    {
+      "name": "Kakao search",
+      "concurrency": 1,
+      "requests": 15,
+      "errors": 0,
+      "p50": 380,
+      "p95": 1048,
+      "max": 1048
+    },
+    {
+      "name": "Kakao search",
+      "concurrency": 5,
+      "requests": 15,
+      "errors": 0,
+      "p50": 371,
+      "p95": 999,
+      "max": 999
+    }
+  ]
+}
