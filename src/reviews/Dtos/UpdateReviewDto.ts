@@ -4,7 +4,8 @@ import { Schema } from "../../Common/Http/ModelBinding";
 export interface UpdateReviewDto {
   page: number;
   content: string;
+  isPrivate?: boolean;
 }
 
-export const UpdateReviewDtoSchema: Schema = { page: "int", content: "string" };
+export const UpdateReviewDtoSchema: Schema = { page: "int", content: "string", isPrivate: "boolean?" };
 export const UpdateReviewDtoDefaults: UpdateReviewDto = { page: 0, content: "" };

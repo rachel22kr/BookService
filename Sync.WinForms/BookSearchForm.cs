@@ -317,16 +317,6 @@ public partial class BookSearchForm : Form
             try
             {
                 btnAdd.Enabled = false;
-                btnAdd.Text = "확인 중...";
-
-                List<MyBook> myBooks = await ApiClient.GetMyBooksAsync();
-
-                if (myBooks.Count >= 3)
-                {
-                    MessageBox.Show("내 책장은 최대 3권까지만 등록할 수 있습니다.\n기존 책을 삭제한 뒤 다시 추가해주세요.");
-                    return;
-                }
-
                 btnAdd.Text = "추가 중...";
 
                 await ApiClient.AddMyBookAsync(isbn13);

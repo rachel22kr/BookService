@@ -1,9 +1,33 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Cover, Empty, Loading, Heading } from '../components/UI.jsx';
 import { useResource } from '../useResource.js';
-import ManualBookForm from '../components/ManualBookForm.jsx';
+import ManualBookForm, { BOOK_GENRES } from '../components/ManualBookForm.jsx';
 import { addShelfBook } from '../components/AddShelfButton.jsx';
 import BookLikeButton from '../components/BookLikeButton.jsx';
+import { AverageBookRating, compareRatings } from '../components/BookRating.jsx';
+import { Recommendations } from './Home.jsx';
+import ScrollThumb from '../components/ScrollThumb.jsx';
+import OptionMenu from '../components/OptionMenu.jsx';
+
+const SEARCH_FIELDS = {
+  title: { label: '제목', inputLabel: '책 제목', placeholder: '책 제목을 입력하세요' },
+  author: { label: '저자', inputLabel: '저자 이름', placeholder: '저자 이름을 입력하세요' },
+  publisher: { label: '출판사', inputLabel: '출판사 이름', placeholder: '출판사 이름을 입력하세요' },
+};
+const SEARCH_ORDERS = [['accuracy', '정확도순'], ['latest', '최신 출판순'], ['rating', '별점순']];
+
+function fitGenrePanel(menu) {
+  if (!menu?.open) return;
+  const panel = menu.querySelector('.search-genre-panel');
+  const options = menu.querySelector('.search-genre-options');
+  const { top, bottom } = menu.getBoundingClientRect();
+  const above = top - 14;
+  const below = window.innerHeight - bottom - 14;
+  const contentHeight = panel.offsetHeight - options.clientHeight + options.scrollHeight;
+  const opensUp = below < contentHeight && above > below;
+  menu.classList.toggle('opens-up', opensUp);
+  panel.style.setProperty('--genre-space', `${Math.max(0, opensUp ? above : below)}px`);
+}
 
 export default function Search({ api, revision, notify, refresh, authenticated = true, requireLogin, openBook, cache }) {
   const shelf = useResource(signal => authenticated ? api.shelf(signal) : Promise.resolve([]), [api, revision, authenticated]);
@@ -19,7 +43,19 @@ export default function Search({ api, revision, notify, refresh, authenticated =
   }, [likes.data, likeOverrides]);
   const [liking, setLiking] = useState(null);
   const [keyword, setKeyword] = useState(cache?.keyword || '');
+  const [field, setField] = useState(cache?.field || 'title');
+  const [genres, setGenres] = useState(cache?.genres || []);
+  const [order, setOrder] = useState(cache?.order || 'accuracy');
+  const [draftGenres, setDraftGenres] = useState(genres);
   const [state, setState] = useState(cache?.state || { data: [], loading: false, searched: false, error: '' });
+  const averages = useResource(signal => {
+    const isbns = [...new Set(state.data.map(book => book.isbn13?.trim()).filter(Boolean))];
+    return isbns.length && api.ratingsByIsbn ? api.ratingsByIsbn(isbns, signal) : Promise.resolve({});
+  }, [api, state.data, revision]);
+  const ratingOf = book => averages.data?.[book.isbn13?.trim()];
+  const books = order === 'rating'
+    ? [...state.data].sort((a, b) => compareRatings(ratingOf(a), ratingOf(b)))
+    : state.data;
   const [adding, setAdding] = useState(null);
   const [addResults, setAddResults] = useState({});
   const [validation, setValidation] = useState('');
@@ -27,8 +63,40 @@ export default function Search({ api, revision, notify, refresh, authenticated =
   const addLock = useRef(false);
   const registered = useRef(new Set());
   const active = useRef(null);
-  const submittedKeyword = useRef(cache?.submitted || '');
-  useEffect(() => { if (cache) Object.assign(cache, { keyword, state: state.loading ? { data: [], loading: false, searched: false, error: '' } : state, submitted: submittedKeyword.current }); }, [cache, keyword, state]);
+  const genreMenu = useRef(null);
+  const genreOptions = useRef(null);
+  const fieldMenu = useRef(null);
+  const searchInput = useRef(null);
+  const submitted = useRef({
+    keyword: cache?.submitted || '',
+    field: cache?.submittedField || 'title',
+    genres,
+    sort: order === 'latest' ? 'latest' : 'accuracy',
+  });
+  useEffect(() => {
+    if (cache) Object.assign(cache, {
+      keyword, field, genres, order,
+      state: state.loading ? { data: [], loading: false, searched: false, error: '' } : state,
+      submitted: submitted.current.keyword,
+      submittedField: submitted.current.field,
+    });
+  }, [cache, keyword, field, genres, order, state]);
+  useEffect(() => {
+    function closeOutside(event) {
+      for (const menu of [genreMenu.current, fieldMenu.current]) {
+        if (menu?.open && !menu.contains(event.target)) menu.open = false;
+      }
+    }
+    const fitPanel = () => fitGenrePanel(genreMenu.current);
+    document.addEventListener('pointerdown', closeOutside);
+    window.addEventListener('resize', fitPanel);
+    window.addEventListener('scroll', fitPanel);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      window.removeEventListener('resize', fitPanel);
+      window.removeEventListener('scroll', fitPanel);
+    };
+  }, []);
   const lifetime = useRef(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -45,21 +113,35 @@ export default function Search({ api, revision, notify, refresh, authenticated =
     event.preventDefault();
     if (!keyword.trim()) { setValidation('검색어를 입력해주세요.'); return; }
     setValidation('');
-    submittedKeyword.current = keyword.trim();
-    runSearch(submittedKeyword.current);
+    runSearch({ keyword: keyword.trim(), field, genres, sort: order === 'latest' ? 'latest' : 'accuracy' });
   }
-  async function runSearch(query) {
+  async function runSearch(criteria) {
+    submitted.current = criteria;
     setValidation('');
     active.current?.abort();
     const controller = new AbortController();
     active.current = controller;
     setState({ data: [], loading: true, searched: true, error: '' });
     try {
-      const data = await api.search(query, controller.signal);
+      const data = await api.search(criteria.keyword, controller.signal, {
+        field: criteria.field, genres: criteria.genres, ...(criteria.sort === 'latest' && { sort: 'latest' }),
+      });
       if (!controller.signal.aborted) setState({ data, loading: false, searched: true, error: '' });
     } catch (e) {
       if (!controller.signal.aborted) setState({ data: [], loading: false, searched: true, error: e?.message || '검색 결과를 불러오지 못했어요.' });
     }
+  }
+  function changeOrder(next) {
+    setOrder(next);
+    const sort = next === 'latest' ? 'latest' : 'accuracy';
+    if (submitted.current.keyword && submitted.current.sort !== sort) runSearch({ ...submitted.current, sort });
+  }
+  function applyGenres(next) {
+    genreMenu.current.open = false;
+    genreMenu.current.querySelector('summary').focus();
+    if (genres.length === next.length && next.every(genre => genres.includes(genre))) return;
+    setGenres(next);
+    runSearch({ ...submitted.current, genres: next });
   }
   async function add(isbn13) {
     if (!authenticated) return requireLogin?.();
@@ -108,20 +190,81 @@ export default function Search({ api, revision, notify, refresh, authenticated =
       notify(e?.message || '좋아요를 처리하지 못했어요. 다시 시도해주세요.', true);
     } finally { if (!controller.signal.aborted) setLiking(null); }
   }
-  return <section className="search-page"><Heading title="책 검색">책 제목으로 다음에 읽을 책을 찾아보세요.</Heading>
+  const input = SEARCH_FIELDS[field];
+  return <section className="search-page"><Heading title="책 검색">제목, 저자, 출판사로 다음에 읽을 책을 찾아보세요.</Heading>
     <form className="search-bar" role="search" onSubmit={search}>
+      <details className="search-field-menu" ref={fieldMenu} onKeyDown={event => {
+        if (event.key === 'Escape' && event.currentTarget.open) {
+          event.currentTarget.open = false;
+          event.currentTarget.querySelector('summary').focus();
+        }
+      }}>
+        <summary role="button" aria-label={`검색 기준: ${input.label}`}>
+          {input.label}
+        </summary>
+        <div className="search-field-panel option-menu-list" role="group" aria-label="검색 기준 선택">
+          {Object.entries(SEARCH_FIELDS).map(([value, entry]) => <button type="button" key={value} aria-pressed={field === value}
+            onClick={() => {
+              setField(value);
+              setValidation('');
+              fieldMenu.current.open = false;
+              searchInput.current.focus();
+            }}>{entry.label}</button>)}
+        </div>
+      </details>
       <div className="search-input">
-        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 4 4" /></svg>
-        <input aria-label="책 제목" placeholder="책 제목을 입력하세요" value={keyword} onChange={e => { setKeyword(e.target.value); setValidation(''); }} required />
+        <input ref={searchInput} aria-label={input.inputLabel} placeholder={input.placeholder} value={keyword} onChange={e => { setKeyword(e.target.value); setValidation(''); }} required />
       </div>
-      <button type="submit">검색</button>
+      <button className="search-submit" type="submit" aria-label="검색" title="검색">
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+          <circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 4 4" />
+        </svg>
+      </button>
     </form>
     {validation && <Empty error>{validation}</Empty>}
     {shelf.error && <Empty error onRetry={shelf.retry}>책장 보유 여부를 확인하지 못했어요. {shelf.error}</Empty>}
     {likes.error && <Empty error onRetry={likes.retry}>읽고 싶은 책 목록을 확인하지 못했어요. {likes.error}</Empty>}
-    <div className="result-count">{state.searched && !state.loading && !state.error ? `검색 결과 ${state.data.length}권` : '도서 탐색'}</div>
-    <div className="book-grid search-results">{state.loading ? <Loading>검색 중이에요…</Loading> : state.error ? <Empty error onRetry={() => runSearch(submittedKeyword.current)}>{state.error}</Empty> :
-      !state.searched ? <Empty>책 제목을 입력해 검색해보세요.</Empty> : !state.data.length ? <Empty>결과 없음</Empty> : state.data.map((book, index) => {
+    <div className="result-count">
+      <span aria-live="polite">{state.searched && !state.loading && !state.error ? `검색 결과 ${state.data.length}권` : '도서 탐색'}</span>
+      {state.searched && <div className="book-list-controls">
+        <OptionMenu label="도서 검색 결과 정렬" groupLabel="검색 결과 정렬 방식"
+          options={SEARCH_ORDERS} value={order} onChange={changeOrder} widthLabel="최신 출판순" />
+        <details className="search-genre-menu" ref={genreMenu}
+        onToggle={event => fitGenrePanel(event.currentTarget)}
+        onKeyDown={event => {
+          if (event.key === 'Escape' && event.currentTarget.open) {
+            event.currentTarget.open = false;
+            event.currentTarget.querySelector('summary').focus();
+          }
+        }}>
+        <summary className="btn-secondary" onClick={event => { if (!event.currentTarget.parentElement.open) setDraftGenres(genres); }}>
+          장르별 보기{genres.length > 0 && ` (${genres.length})`}
+        </summary>
+        <form className="search-genre-panel" aria-label="장르 필터" onSubmit={event => { event.preventDefault(); applyGenres(draftGenres); }}>
+          <div className="search-genre-frame">
+          <div ref={genreOptions} className="search-genre-options">{BOOK_GENRES.map(genre => <label key={genre}>
+            <input type="checkbox" checked={draftGenres.includes(genre)} onChange={event => {
+              const { checked } = event.target;
+              setDraftGenres(values => checked ? [...values, genre] : values.filter(value => value !== genre));
+            }} />{genre}
+          </label>)}</div>
+          <ScrollThumb scrollRef={genreOptions} />
+          </div>
+          <div className="search-genre-actions">
+            <button className="btn-secondary btn-sm" type="button" onClick={() => setDraftGenres([...BOOK_GENRES])}>전체 선택</button>
+            <button className="search-genre-reset" type="button" aria-label="장르 선택 초기화" title="장르 선택 초기화" onClick={() => setDraftGenres([])}>
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M4 11a8 8 0 1 1 2 6M4 5v6h6" />
+              </svg>
+            </button>
+            <button className="btn-primary btn-sm" type="submit">적용</button>
+          </div>
+        </form>
+      </details></div>}
+    </div>
+    {order === 'rating' && averages.error && <Empty error onRetry={averages.retry}>평균 별점을 불러오지 못했어요.</Empty>}
+    <div className="book-grid search-results" role="region" aria-label="도서 검색 결과">{state.loading ? <Loading>검색 중이에요…</Loading> : state.error ? <Empty error onRetry={() => runSearch(submitted.current)}>{state.error}</Empty> :
+      !state.searched ? <Empty>{input.inputLabel}을 입력해 검색해보세요.</Empty> : !books.length ? <Empty>{genres.length ? '선택한 장르에 맞는 결과가 없어요.' : '결과 없음'}</Empty> : books.map((book, index) => {
         const isbn13 = book.isbn13?.trim();
         const result = addResults[isbn13];
         const isRegistered = owned.has(isbn13) || result?.registered;
@@ -132,8 +275,9 @@ export default function Search({ api, revision, notify, refresh, authenticated =
         <article className="book-card" key={`${book.isbn13}-${index}`}><Cover className="book-cover" src={book.cover} title={book.title} />
           {isbn13 && <BookLikeButton className="search-like" title={book.title} pressed={liked}
             disabled={liking !== null || likes.loading || !!likes.error} onClick={() => toggleLike(isbn13)} />}
-          <div className="book-info"><button className="book-title title-link" onClick={showDetails}>{book.title}</button><div className="book-author">{book.author}</div>
-            <div className="book-pub">{book.publisher}</div><div className="book-actions">
+          <div className="book-info"><button className="book-title title-link" onClick={showDetails}>{book.title}</button>
+            <div className="book-author book-byline">{[book.author, book.publisher].filter(Boolean).join(' | ')}</div>
+            <AverageBookRating rating={ratingOf(book)} /><div className="book-actions">
               <p className={`book-add-result book-add-feedback${result?.error ? ' book-add-error' : ''}`}
                 role={result?.error ? 'alert' : 'status'}>{result?.message}</p>
               <div className="book-action-buttons">
@@ -148,5 +292,12 @@ export default function Search({ api, revision, notify, refresh, authenticated =
       ? <ManualBookForm api={api} notify={notify} refresh={refresh} onClose={() => setManualOpen(false)} />
       : <div className="manual-book-cta"><span>찾는 책이 없나요?</span>
         <button type="button" className="btn-secondary btn-sm" onClick={() => setManualOpen(true)}>도서 직접 등록</button></div>)}
+    <section className="recommend browse-recommendations" aria-labelledby="browse-recommendations-title">
+      <div className="section-heading"><h2 id="browse-recommendations-title">추천 도서</h2></div>
+      {authenticated
+        ? <Recommendations api={api} revision={revision} notify={notify} refresh={refresh} authenticated={authenticated}
+            requireLogin={requireLogin} openBook={openBook} shelf={shelf} showProfile={false} />
+        : <Empty><button type="button" className="text-link" onClick={requireLogin}>로그인하고 추천 도서 보기</button></Empty>}
+    </section>
   </section>;
 }

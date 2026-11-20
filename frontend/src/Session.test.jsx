@@ -28,7 +28,7 @@ beforeEach(() => {
     if (path === '/api/mybooks' && method === 'GET') return reply([{ ...book, currentPage: loggedIn ? 30 : 10 }]);
     if (path === '/api/likes' && method === 'GET') return reply([]);
     if (path.startsWith('/api/library/search')) return reply([{ title: 'Search book', isbn13: '9780000000000' }]);
-    if (path.startsWith('/api/review/near') || path.startsWith('/api/review/spoilers')) return reply([]);
+    if (path.startsWith('/api/review/timeline') || path.startsWith('/api/review/spoilers')) return reply([]);
     return new Promise((resolve, fail) => { release = resolve; reject = fail; });
   }));
 });

@@ -17,7 +17,8 @@ export const USER_COLUMNS = `
 export const REVIEW_COLUMNS = `
   "Id" AS id, "BookId" AS "bookId", "WriterId" AS "writerId",
   "Page" AS page, "Content" AS content, "CreatedAt" AS "createdAt",
-  "LikeCount" AS "likeCount", "EmpathyCount" AS "empathyCount"`;
+  "LikeCount" AS "likeCount", "EmpathyCount" AS "empathyCount", "IsPrivate" AS "isPrivate",
+  (SELECT u."Name" FROM "Users" u WHERE u."Id" = "Reviews"."WriterId") AS "writerName"`;
 
 export const USER_BOOK_COLUMNS = `
   "Id" AS id, "UserId" AS "userId", "BookId" AS "bookId",

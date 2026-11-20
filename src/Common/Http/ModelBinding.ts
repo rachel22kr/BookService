@@ -7,7 +7,7 @@ import { randomBytes } from "crypto";
 // - nullable 아닌 string 필드는 필수 (빈 문자열/공백 불가)
 // - 실패 시 ValidationProblemDetails 형식으로 400 응답
 
-export type FieldType = "int" | "string" | "string?";
+export type FieldType = "int" | "string" | "string?" | "boolean?";
 export type Schema = Record<string, FieldType>;
 
 type Errors = Record<string, string[]>;
@@ -68,6 +68,9 @@ export function bindBody<T>(req: Request, schema: Schema, defaults: T): T {
           continue;
         }
         result[field] = n;
+      } else if (type === "boolean?") {
+        if (typeof raw === "boolean") result[field] = raw;
+        else errors[`$.${field}`] = ["A boolean value is required."];
       } else if (raw === null || typeof raw === "string") {
         result[field] = raw;
       } else {

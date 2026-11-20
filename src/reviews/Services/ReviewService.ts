@@ -7,6 +7,7 @@ import { CreateReviewDto } from "../Dtos/CreateReviewDto";
 import { MyReviewDto } from "../Dtos/MyReviewDto";
 import { ReactionSummaryDto, ReactionType } from "../Dtos/ReactionDto";
 import { ReviewDto } from "../Dtos/ReviewDto";
+import { ReviewCommentDto } from "../Dtos/ReviewCommentDto";
 import { ReviewQueryDto } from "../Dtos/ReviewQueryDto";
 import { UpdateReviewDto } from "../Dtos/UpdateReviewDto";
 import { IReviewService } from "./IReviewService";
@@ -20,6 +21,18 @@ const myReactionsColumn = (userParam: number) => `
             WHERE rr."ReviewId" = "Reviews"."Id" AND rr."UserId" = $${userParam}), '{}') AS "myReactions"`;
 
 const MAX_REVIEW_LENGTH = 50;
+const MAX_COMMENT_LENGTH = 500;
+const completedShelfBook = `(ub."CompletedManually" OR (ub."ActiveStatusOverride" IS NULL AND b."TotalPages" > 0 AND ub."CurrentPage" >= b."TotalPages"))`;
+const commentColumns = `c."Id" AS id, c."WriterId" AS "writerId", u."Name" AS "writerName",
+  c."Content" AS content, c."CreatedAt" AS "createdAt"`;
+
+const commentableReview = `
+  FROM "Reviews" r
+  JOIN "UserBooks" ub ON ub."BookId" = r."BookId" AND ub."UserId" = $1
+  JOIN "Books" b ON b."Id" = ub."BookId"`;
+const commentAccess = `r."Id" = $2 AND NOT r."IsPrivate" AND (
+  $3::boolean OR r."Page" <= ub."CurrentPage" OR ${completedShelfBook}
+)`;
 
 function validateContent(content: string): string {
   if (isNullOrWhiteSpace(content))
@@ -35,6 +48,7 @@ export class ReviewService implements IReviewService {
 
   // 한줄평 작성: 내용·페이지 검증 → 저장
   async createReview(userId: number, dto: CreateReviewDto): Promise<ReviewDto> {
+    if (dto.isPrivate) throw new BadHttpRequestError("비공개 기록은 나만 보는 메모에 남겨주세요.");
     const content = validateContent(dto.content);
     await this.validatePage(userId, dto.bookId, dto.page);
 
@@ -55,6 +69,7 @@ export class ReviewService implements IReviewService {
   async updateReview(userId: number, reviewId: number, dto: UpdateReviewDto): Promise<ReviewDto | null> {
     const review = await this.findOwnReview(userId, reviewId, "수정");
     if (!review) return null;
+    if (dto.isPrivate !== undefined) throw new BadHttpRequestError("한줄평 공개 범위는 변경할 수 없어요.");
 
     const content = validateContent(dto.content);
     if (dto.page !== review.page)
@@ -141,9 +156,11 @@ export class ReviewService implements IReviewService {
       `SELECT r."Id" AS id, r."Page" AS page
        FROM "Reviews" r
        JOIN "UserBooks" ub ON ub."BookId" = r."BookId" AND ub."UserId" = $1
+       JOIN "Books" b ON b."Id" = ub."BookId"
        WHERE r."BookId" = $2 AND r."Page" > ub."CurrentPage"
-       ORDER BY r."Page", r."CreatedAt" DESC, r."Id" DESC
-       LIMIT 5`,
+         AND (NOT r."IsPrivate" OR r."WriterId" = $1)
+         AND NOT ${completedShelfBook}
+       ORDER BY r."Page", r."CreatedAt" DESC, r."Id" DESC`,
       [userId, bookId],
     );
     return result.rows;
@@ -152,12 +169,48 @@ export class ReviewService implements IReviewService {
   async revealReview(userId: number, reviewId: number): Promise<ReviewDto | null> {
     const result = await this.db.query<ReviewDto>(
       `SELECT ${REVIEW_COLUMNS}, ${myReactionsColumn(1)} FROM "Reviews"
-       WHERE "Id" = $2 AND EXISTS (
+       WHERE "Id" = $2 AND (NOT "IsPrivate" OR "WriterId" = $1) AND EXISTS (
          SELECT 1 FROM "UserBooks" ub WHERE ub."BookId" = "Reviews"."BookId" AND ub."UserId" = $1
        )`,
       [userId, reviewId],
     );
     return result.rows[0] ?? null;
+  }
+
+  async getComments(userId: number, reviewId: number, reveal: boolean): Promise<ReviewCommentDto[] | null> {
+    const result = await this.db.query<ReviewCommentDto>(
+      `SELECT ${commentColumns} ${commentableReview}
+       LEFT JOIN "ReviewComments" c ON c."ReviewId" = r."Id"
+       LEFT JOIN "Users" u ON u."Id" = c."WriterId"
+       WHERE ${commentAccess} ORDER BY c."Id"`,
+      [userId, reviewId, reveal],
+    );
+    return result.rows.length ? result.rows.filter(comment => comment.id !== null) : null;
+  }
+
+  async addComment(userId: number, reviewId: number, content: string, reveal: boolean): Promise<ReviewCommentDto | null> {
+    const trimmed = content.trim();
+    if (!trimmed || Array.from(trimmed).length > MAX_COMMENT_LENGTH)
+      throw new BadHttpRequestError(`댓글은 1자 이상 ${MAX_COMMENT_LENGTH}자 이내로 입력해주세요.`);
+
+    const result = await this.db.query<ReviewCommentDto>(
+      `WITH added AS (
+         INSERT INTO "ReviewComments" ("ReviewId", "WriterId", "Content")
+         SELECT r."Id", $1, $4 ${commentableReview} WHERE ${commentAccess}
+         RETURNING *
+       )
+       SELECT ${commentColumns} FROM added c JOIN "Users" u ON u."Id" = c."WriterId"`,
+      [userId, reviewId, reveal, trimmed],
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async deleteComment(userId: number, reviewId: number, commentId: number): Promise<boolean> {
+    const result = await this.db.query(
+      `DELETE FROM "ReviewComments" WHERE "Id" = $1 AND "ReviewId" = $2 AND "WriterId" = $3`,
+      [commentId, reviewId, userId],
+    );
+    return (result.rowCount ?? 0) > 0;
   }
 
   async getClosestReview(userId: number, query: ReviewQueryDto): Promise<ReviewDto | null> {
@@ -173,7 +226,7 @@ export class ReviewService implements IReviewService {
     const result = await this.db.query<MyReviewDto>(
       `SELECT r."Id" AS id, b."Id" AS "bookId", b."Title" AS "bookTitle", b."Cover" AS cover,
               r."Page" AS page, r."Content" AS content, r."CreatedAt" AS "createdAt",
-              r."LikeCount" AS "likeCount", r."EmpathyCount" AS "empathyCount"
+              r."LikeCount" AS "likeCount", r."EmpathyCount" AS "empathyCount", r."IsPrivate" AS "isPrivate"
        FROM "Reviews" r
        INNER JOIN "Books" b ON r."BookId" = b."Id"
        WHERE r."WriterId" = $1
@@ -186,7 +239,7 @@ export class ReviewService implements IReviewService {
   // 반응 추가: 이미 누른 반응이면 그대로 (카운트는 실제로 추가된 경우에만 +1)
   async addReaction(userId: number, reviewId: number, type: ReactionType): Promise<ReactionSummaryDto | null> {
     const review = (
-      await this.db.query<{ writerId: number }>(`SELECT "WriterId" AS "writerId" FROM "Reviews" WHERE "Id" = $1`, [reviewId])
+      await this.db.query<{ writerId: number }>(`SELECT "WriterId" AS "writerId" FROM "Reviews" WHERE "Id" = $1 AND NOT "IsPrivate"`, [reviewId])
     ).rows[0];
     if (!review) return null;
     if (review.writerId === userId)
@@ -195,14 +248,16 @@ export class ReviewService implements IReviewService {
     // 반응 저장과 카운트 갱신을 한 문장으로 처리 (동시 요청에도 카운트가 어긋나지 않음)
     const column = COUNT_COLUMN[type];
     const result = await this.db.query<{ likeCount: number; empathyCount: number }>(
-      `WITH inserted AS (
+      `WITH target AS (
+         SELECT "Id" FROM "Reviews" WHERE "Id" = $1 AND NOT "IsPrivate" FOR UPDATE
+       ), inserted AS (
          INSERT INTO "ReviewReactions" ("ReviewId", "UserId", "Type", "CreatedAt")
-         VALUES ($1, $2, $3, $4)
+         SELECT "Id", $2, $3, $4 FROM target
          ON CONFLICT ("ReviewId", "UserId", "Type") DO NOTHING
          RETURNING 1
        )
        UPDATE "Reviews" SET "${column}" = "${column}" + (SELECT COUNT(*) FROM inserted)::int
-       WHERE "Id" = $1
+       WHERE "Id" IN (SELECT "Id" FROM target)
        RETURNING "LikeCount" AS "likeCount", "EmpathyCount" AS "empathyCount"`,
       [reviewId, userId, type, new Date()]
     );
@@ -213,13 +268,15 @@ export class ReviewService implements IReviewService {
   async removeReaction(userId: number, reviewId: number, type: ReactionType): Promise<ReactionSummaryDto | null> {
     const column = COUNT_COLUMN[type];
     const result = await this.db.query<{ likeCount: number; empathyCount: number }>(
-      `WITH deleted AS (
+      `WITH target AS (
+         SELECT "Id" FROM "Reviews" WHERE "Id" = $1 AND NOT "IsPrivate" FOR UPDATE
+       ), deleted AS (
          DELETE FROM "ReviewReactions"
-         WHERE "ReviewId" = $1 AND "UserId" = $2 AND "Type" = $3
+         WHERE "ReviewId" IN (SELECT "Id" FROM target) AND "UserId" = $2 AND "Type" = $3
          RETURNING 1
        )
        UPDATE "Reviews" SET "${column}" = "${column}" - (SELECT COUNT(*) FROM deleted)::int
-       WHERE "Id" = $1
+       WHERE "Id" IN (SELECT "Id" FROM target)
        RETURNING "LikeCount" AS "likeCount", "EmpathyCount" AS "empathyCount"`,
       [reviewId, userId, type]
     );
@@ -242,9 +299,15 @@ export class ReviewService implements IReviewService {
   // 같은 책 & 현재 페이지 이하 → 페이지 가까운 순 → 최신순
   private async queryBase(userId: number, query: ReviewQueryDto, take?: number): Promise<ReviewDto[]> {
     const params: unknown[] = [query.bookId, query.currentPage, userId];
-    let sql = `SELECT ${REVIEW_COLUMNS}, ${myReactionsColumn(3)} FROM "Reviews"
-               WHERE "BookId" = $1 AND "Page" <= $2
-               ORDER BY "Page" DESC, "CreatedAt" DESC`;
+    let sql = `WITH progress AS (
+                 SELECT ub."CurrentPage" AS page, ${completedShelfBook} AS completed
+                 FROM "UserBooks" ub JOIN "Books" b ON b."Id" = ub."BookId"
+                 WHERE ub."UserId" = $3 AND ub."BookId" = $1
+               )
+               SELECT ${REVIEW_COLUMNS}, ${myReactionsColumn(3)} FROM "Reviews" CROSS JOIN progress
+               WHERE "BookId" = $1 AND (NOT "IsPrivate" OR "WriterId" = $3)
+                 AND (progress.completed OR "Page" <= LEAST($2, progress.page))
+               ORDER BY "Page" DESC, "CreatedAt" DESC, "Id" DESC`;
     if (take !== undefined) {
       params.push(take);
       sql += ` LIMIT $4`;

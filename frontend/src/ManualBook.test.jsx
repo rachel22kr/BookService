@@ -9,7 +9,7 @@ const registered = { bookId: 42, title: '직접 등록한 책', author: '저자'
 
 function setup(overrides = {}) {
   const api = {
-    shelf: vi.fn().mockResolvedValue([]), likes: vi.fn().mockResolvedValue([]), search: vi.fn().mockResolvedValue([]),
+    shelf: vi.fn().mockResolvedValue([]), likes: vi.fn().mockResolvedValue([]), recommendations: vi.fn().mockResolvedValue([]), search: vi.fn().mockResolvedValue([]),
     add: vi.fn().mockResolvedValue({ ...registered, currentPage: 0 }), registerBook: vi.fn().mockResolvedValue(registered), ...overrides,
   };
   const props = { api, notify: vi.fn(), refresh: vi.fn() };
@@ -48,7 +48,8 @@ describe('manual book registration', () => {
     const { actor, api, notify, refresh } = setup();
     await openForm(actor);
     await fill(actor, filled);
-    await actor.selectOptions(screen.getByLabelText('장르 (선택)'), '소설');
+    await actor.click(screen.getByRole('button', { name: '장르 (선택): 선택 안 함' }));
+    await actor.click(screen.getByRole('button', { name: '소설', exact: true }));
     await actor.click(screen.getByRole('button', { name: '등록하고 책장에 추가' }));
     expect(await screen.findByText('새 책으로 등록했어요. 내 책장에 추가했어요.')).toBeTruthy();
     expect(api.registerBook).toHaveBeenCalledWith({ title: '직접 등록한 책', author: '저자', totalPages: 320, isbn13: '978-89-364-3412-0', publisher: null, genre: '소설' });
@@ -70,12 +71,12 @@ describe('manual book registration', () => {
     expect(api.add).not.toHaveBeenCalled();
   });
 
-  it('reports a registered book that could not be added to a full shelf', async () => {
-    const { actor } = setup({ add: vi.fn().mockRejectedValue(new Error('읽기 전과 읽는 중인 책은 합쳐서 최대 3권까지 담을 수 있습니다.')), registerBook: vi.fn().mockResolvedValue({ ...registered, source: 'existing' }) });
+  it('reports a registered book when the shelf request fails', async () => {
+    const { actor } = setup({ add: vi.fn().mockRejectedValue(new Error('서버에 연결할 수 없습니다.')), registerBook: vi.fn().mockResolvedValue({ ...registered, source: 'existing' }) });
     await openForm(actor);
     await fill(actor, filled);
     await actor.click(screen.getByRole('button', { name: '등록하고 책장에 추가' }));
     await waitFor(() => expect(screen.getByRole('alert').textContent)
-      .toBe('이미 등록된 책이에요. 다만 책장에는 추가하지 못했어요: 읽기 전과 읽는 중인 책은 합쳐서 최대 3권까지 담을 수 있습니다.'));
+      .toBe('이미 등록된 책이에요. 다만 책장에는 추가하지 못했어요: 서버에 연결할 수 없습니다.'));
   });
 });

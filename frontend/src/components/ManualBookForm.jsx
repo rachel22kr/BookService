@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react';
+import OptionMenu from './OptionMenu.jsx';
 
 // 서버 src/books/Genre.ts BOOK_GENRES와 같은 목록
 export const BOOK_GENRES = ['총류', '철학·심리', '종교', '사회과학', '자연과학', '기술·공학', '예술', '언어', '문학', '역사·지리', '시', '희곡', '소설', '에세이', '경제·경영'];
+const GENRE_OPTIONS = [['', '선택 안 함'], ...BOOK_GENRES.map(genre => [genre, genre])];
 const EMPTY = { title: '', author: '', totalPages: '', isbn13: '', publisher: '', genre: '' };
 const SOURCE_MESSAGE = {
   manual: '새 책으로 등록했어요.',
@@ -76,9 +78,9 @@ export default function ManualBookForm({ api, notify, refresh, onClose }) {
     {field('전체 페이지 수', 'totalPages', { inputMode: 'numeric', required: true })}
     {field('ISBN13', 'isbn13', { inputMode: 'numeric', placeholder: '978-89-000-0000-0', required: true })}
     {field('출판사 (선택)', 'publisher', { maxLength: 100 })}
-    <div className="field"><label htmlFor="manual-genre">장르 (선택)</label>
-      <select id="manual-genre" value={values.genre} onChange={e => setValues(v => ({ ...v, genre: e.target.value }))}>
-        <option value="">선택 안 함</option>{BOOK_GENRES.map(g => <option key={g} value={g}>{g}</option>)}</select>
+    <div className="field"><span className="field-caption">장르 (선택)</span>
+      <OptionMenu label="장르 (선택)" options={GENRE_OPTIONS} value={values.genre}
+        onChange={genre => setValues(v => ({ ...v, genre }))} />
       {errors.genre && <p className="field-error">{errors.genre}</p>}</div>
     <div className="manual-book-actions">
       <button type="submit" className="btn-primary" disabled={busy}>{busy ? '등록 중…' : '등록하고 책장에 추가'}</button>

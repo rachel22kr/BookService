@@ -87,6 +87,29 @@ export function ReviewController(reviewService: IReviewService, authorize: Reque
     }
   }));
 
+  router.get("/:reviewId(\\d+)/comments", authorize, action(async (req, res) => {
+    const comments = await reviewService.getComments(getUserId(req), Number(req.params.reviewId), req.query.reveal === "true");
+    if (comments === null) return res.status(404).json({ message: "볼 수 있는 한줄평을 찾을 수 없습니다." });
+    return res.set("Cache-Control", "no-store").json(comments);
+  }));
+
+  router.post("/:reviewId(\\d+)/comments", authorize, action(async (req, res) => {
+    const { content } = bindBody(req, { content: "string" }, { content: "" });
+    try {
+      const comment = await reviewService.addComment(getUserId(req), Number(req.params.reviewId), content, req.query.reveal === "true");
+      if (!comment) return res.status(404).json({ message: "댓글을 남길 수 있는 한줄평을 찾을 수 없습니다." });
+      return res.status(201).json(comment);
+    } catch (ex) {
+      return res.status(400).json({ message: errorMessage(ex) });
+    }
+  }));
+
+  router.delete("/:reviewId(\\d+)/comments/:commentId(\\d+)", authorize, action(async (req, res) => {
+    const deleted = await reviewService.deleteComment(getUserId(req), Number(req.params.reviewId), Number(req.params.commentId));
+    if (!deleted) return res.status(404).json({ message: "삭제할 수 있는 댓글을 찾을 수 없습니다." });
+    return res.status(204).end();
+  }));
+
   router.get("/closest", authorize, action(async (req, res) => {
     const query = bindQuery<ReviewQueryDto>(req, ReviewQueryDtoSchema, ReviewQueryDtoDefaults);
     try {

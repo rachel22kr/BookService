@@ -17,6 +17,7 @@ const { OAuthStateStore } = require('../dist/auth/Services/OAuthStateStore');
 const { LibraryController } = require('../dist/books/Controllers/LibraryController');
 const { MyBookController } = require('../dist/books/Controllers/MyBookController');
 const { MyBookService } = require('../dist/books/Services/MyBookService');
+const { BookService } = require('../dist/books/Services/BookService');
 const { ReviewController } = require('../dist/reviews/Controllers/ReviewController');
 const { createAuthentication } = require('../dist/Common/Http/Authentication');
 const { InvalidOperationError } = require('../dist/Common/Http/Errors');
@@ -35,8 +36,12 @@ test('frontend to Express HTTP contracts (service doubles; not a real DB integra
   const shelfBook = { ...providerBook, bookId: 7, totalPages: 100, currentPage: 0, addedAt: new Date().toISOString() };
   let saved = null;
   const ids = [];
+  let searchRequest;
   const bookService = {
-    searchKakao: async keyword => keyword === 'empty' ? [] : [providerBook],
+    searchKakao: async (keyword, options) => {
+      searchRequest = { keyword, ...options };
+      return keyword === 'empty' ? [] : [providerBook];
+    },
     lookupByIsbn: async isbn => isbn === providerBook.isbn13 ? { ...providerBook, totalPages: 100 } : null,
     getBookList: async () => [],
   };
@@ -105,6 +110,11 @@ test('frontend to Express HTTP contracts (service doubles; not a real DB integra
     });
     await t.test('search DTO, empty results, lookup success/no-result, encoded keyword', async () => {
       assert.deepEqual(await api.search('한글 & 제목'), [providerBook]);
+      assert.deepEqual(searchRequest, { keyword: '한글 & 제목', field: 'title', genres: [] });
+      await publicApi.search('김영하', undefined, { field: 'author', genres: ['소설', '에세이'] });
+      assert.deepEqual(searchRequest, { keyword: '김영하', field: 'author', genres: ['소설', '에세이'] });
+      await assert.rejects(publicApi.search('책', undefined, { field: 'isbn' }), error => error.status === 400);
+      await assert.rejects(publicApi.search('책', undefined, { genres: ['invalid'] }), error => error.status === 400);
       assert.deepEqual(await api.search('empty'), []);
       const result = await nativeFetch(base + '/api/library/lookup?isbn=' + providerBook.isbn13);
       assert.equal(result.status, 200); assert.equal((await result.json()).totalPages, 100);
@@ -187,4 +197,87 @@ test('frontend to Express HTTP contracts (service doubles; not a real DB integra
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
   }
+});
+
+test('BookService maps Kakao search fields and filters by stored or ISBN classification', async t => {
+  const isbns = ['9780000000001', '9780000000002', '9780000000003'];
+  const targets = [];
+  const metadataRequests = [];
+  t.mock.method(global, 'fetch', async input => {
+    const url = new URL(input);
+    if (url.hostname === 'dapi.kakao.com') {
+      targets.push(url.searchParams.get('target'));
+      return Response.json({ documents: [...isbns, isbns[1], ''].map(isbn => ({ title: isbn, isbn })) });
+    }
+    assert.equal(url.hostname, 'www.nl.go.kr');
+    const isbn = url.searchParams.get('isbn');
+    metadataRequests.push(isbn);
+    return Response.json({ docs: isbn === isbns[1] ? [{ EA_ISBN: isbn, KDC: '814.7' }] : [] });
+  });
+  const db = { query: async (sql, params) => {
+    assert.match(sql, /"Isbn13" = ANY/);
+    assert.deepEqual(params, [isbns]);
+    return { rows: [{ isbn13: isbns[0], genre: '소설' }] };
+  } };
+  const service = new BookService(db, { get: () => 'fixture-key' });
+  assert.equal((await service.searchKakao('책')).length, 5);
+  assert.deepEqual(metadataRequests, []);
+  const filtered = await service.searchKakao('작가', { field: 'author', genres: ['소설', '에세이'] });
+  assert.deepEqual(filtered.map(({ isbn13, genre }) => [isbn13, genre]), [
+    [isbns[0], '소설'], [isbns[1], '에세이'], [isbns[1], '에세이'],
+  ]);
+  assert.deepEqual(metadataRequests, isbns.slice(1));
+  await service.searchKakao('출판사', { field: 'publisher' });
+  assert.deepEqual(targets, ['title', 'person', 'publisher']);
+});
+
+test('MyBookService adds a fourth active book and can reopen completed books', async () => {
+  const books = Array.from({ length: 5 }, (_, index) => ({
+    id: index + 1, isbn13: `978000000000${index + 1}`, title: `Book ${index + 1}`, totalPages: index === 4 ? 0 : 100,
+  }));
+  const shelf = new Map();
+  const client = {
+    release() {},
+    async query(sql, params) {
+      if (/^(BEGIN|COMMIT|ROLLBACK)|FROM "Users"/.test(sql)) return { rows: [] };
+      if (sql.startsWith('SELECT 1')) return { rowCount: Number(shelf.has(params[1])) };
+      if (sql.startsWith('INSERT INTO "UserBooks"')) {
+        const [userId, bookId, currentPage, addedAt] = params;
+        const row = { id: bookId, userId, bookId, currentPage, addedAt, completedManually: false, activeStatusOverride: null };
+        shelf.set(bookId, row);
+        return { rows: [row] };
+      }
+      if (sql.includes('FROM "UserBooks"') && !sql.includes('COUNT')) return { rows: [shelf.get(params[1])] };
+      if (sql.includes('FROM "Books"')) return { rows: [books.find(book => book.id === params[0])] };
+      if (/^UPDATE "UserBooks"\s+SET "CurrentPage"/.test(sql)) {
+        Object.assign(shelf.get(params[1]), { currentPage: params[0], completedManually: params[2], activeStatusOverride: null });
+        return { rows: [] };
+      }
+      if (sql.startsWith('UPDATE "UserBooks" SET "CompletedManually"')) {
+        Object.assign(shelf.get(params[2]), { completedManually: params[0], activeStatusOverride: params[1] });
+        return { rows: [] };
+      }
+      assert.fail(`Unexpected shelf query: ${sql}`);
+    },
+  };
+  const db = {
+    connect: async () => client,
+    query: async (sql, [isbn13]) => {
+      assert.match(sql, /WHERE "Isbn13" =/);
+      return { rows: [books.find(book => book.isbn13 === isbn13)] };
+    },
+  };
+  const service = new MyBookService(db, {});
+  for (const book of books) {
+    assert.equal((await service.addBook(1, { isbn13: book.isbn13 })).status, 'NotStarted');
+  }
+  assert.equal(shelf.size, 5);
+  assert.equal((await service.updatePage(1, 1, { currentPage: 100 })).status, 'Completed');
+  assert.equal((await service.updatePage(1, 1, { currentPage: 90 })).status, 'Reading');
+  assert.equal((await service.setReadingStatus(1, 5, 'Completed')).status, 'Completed');
+  assert.equal((await service.updatePage(1, 5, { currentPage: 10 })).status, 'Reading');
+  assert.equal(shelf.get(5).completedManually, false);
+  assert.equal((await service.setReadingStatus(1, 5, 'Completed')).status, 'Completed');
+  assert.equal((await service.setReadingStatus(1, 5, 'Reading')).status, 'Reading');
+  await assert.rejects(service.addBook(1, { isbn13: books[0].isbn13 }), /이미 위시리스트에 등록/);
 });

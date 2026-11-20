@@ -2,7 +2,7 @@
 // They cannot verify visual layout or actual PostgreSQL/Aladin connectivity.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App.jsx';
 
@@ -43,7 +43,7 @@ beforeEach(() => {
     if (path === '/api/mybooks/12' && method === 'DELETE') { shelf = []; return reply(null, 204); }
     if (path.endsWith('/page')) { current = { ...current, currentPage: body.currentPage }; shelf = [current]; return reply(current); }
     if (path.startsWith('/api/review/spoilers')) return reply([]);
-    if (path.startsWith('/api/review/near')) {
+    if (path.startsWith('/api/review/timeline')) {
       const page = Number(new URL(path, 'http://localhost').searchParams.get('currentPage'));
       return reply(reviews.filter(review => review.page <= page));
     }
@@ -184,7 +184,7 @@ describe('React migration', () => {
     await actor.clear(screen.getByLabelText('현재 읽고 있는 페이지'));
     await actor.type(screen.getByLabelText('현재 읽고 있는 페이지'), '20');
     await actor.click(screen.getByRole('button', { name: /진행도 저장/ }));
-    await waitFor(() => expect(calls.some(call => call.path.includes('currentPage=20&take=5'))).toBe(true));
+    await waitFor(() => expect(calls.some(call => call.path.includes('currentPage=20'))).toBe(true));
     await actor.click(screen.getByRole('button', { name: '등록', exact: true }));
     await screen.findByText('페이지의 감상', { selector: '.review-content' });
     expect(screen.getByLabelText('내용').value).toBe('');
@@ -230,22 +230,21 @@ describe('React migration', () => {
     const content = form.querySelector('textarea');
     fireEvent.change(content, { target: { value: '책'.repeat(51) } });
     expect(form.querySelector('[role="alert"]').textContent).toContain('50자 이내');
-    expect(screen.getByRole('button', { name: '저장' }).disabled).toBe(true);
+    expect(within(screen.getByRole('form', { name: '한줄평 수정' })).getByRole('button', { name: '저장' }).disabled).toBe(true);
     await actor.clear(content); await actor.type(content, '  고친 감상  ');
-    await actor.click(screen.getByRole('button', { name: '저장' }));
+    await actor.click(within(screen.getByRole('form', { name: '한줄평 수정' })).getByRole('button', { name: '저장' }));
     await screen.findByText('고친 감상', { selector: '.review-content' });
     const patch = calls.find(call => call.options.method === 'PATCH' && call.path === '/api/review/40');
     expect(patch.body).toEqual({ page: 5, content: '고친 감상' });
     expect(screen.getByText('한줄평 수정됨')).toBeTruthy();
 
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     await actor.click(screen.getByRole('button', { name: '5페이지 한줄평 삭제' }));
+    await actor.click(within(screen.getByRole('dialog', { name: '한줄평을 삭제할까요?' })).getByRole('button', { name: '취소' }));
     expect(calls.some(call => call.options.method === 'DELETE' && call.path === '/api/review/40')).toBe(false);
-    confirm.mockReturnValue(true);
     await actor.click(screen.getByRole('button', { name: '5페이지 한줄평 삭제' }));
+    await actor.click(within(screen.getByRole('dialog', { name: '한줄평을 삭제할까요?' })).getByRole('button', { name: '삭제' }));
     await waitFor(() => expect(screen.queryByText('고친 감상')).toBeNull());
     expect(screen.getByText('남의 감상')).toBeTruthy();
-    confirm.mockRestore();
   });
 
   it('edits and deletes from the my-reviews page', async () => {
@@ -257,12 +256,11 @@ describe('React migration', () => {
     const form = screen.getByRole('form', { name: '한줄평 수정' });
     const pageInput = form.querySelector('input');
     await actor.clear(pageInput); await actor.type(pageInput, '7');
-    await actor.click(screen.getByRole('button', { name: '저장' }));
+    await actor.click(within(screen.getByRole('form', { name: '한줄평 수정' })).getByRole('button', { name: '저장' }));
     await screen.findByText('테스트 도서 · 7p');
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     await actor.click(screen.getByRole('button', { name: '7페이지 한줄평 삭제' }));
+    await actor.click(within(screen.getByRole('dialog', { name: '한줄평을 삭제할까요?' })).getByRole('button', { name: '삭제' }));
     await screen.findByText('아직 작성한 감상평이 없어요.');
-    confirm.mockRestore();
   });
 
   it('keeps the edit form open and shows the server error when saving fails', async () => {
@@ -276,7 +274,7 @@ describe('React migration', () => {
       : native(path, options));
     const pageInput = screen.getByRole('form', { name: '한줄평 수정' }).querySelector('input');
     await actor.clear(pageInput); await actor.type(pageInput, '50');
-    await actor.click(screen.getByRole('button', { name: '저장' }));
+    await actor.click(within(screen.getByRole('form', { name: '한줄평 수정' })).getByRole('button', { name: '저장' }));
     await screen.findByText(/현재 페이지\(10\)보다 뒤/);
     expect(screen.getByRole('form', { name: '한줄평 수정' })).toBeTruthy();
   });

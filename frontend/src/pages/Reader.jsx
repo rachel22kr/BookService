@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
   Cover, Empty, Loading, Field, Review, ReviewContentField, ReviewEditForm,
   ReviewOwnerActions, blurOnWheel, isReviewContentTooLong,
@@ -6,10 +6,27 @@ import {
 import { useResource } from '../useResource.js';
 import { useReviewEditing } from '../useReviewEditing.js';
 import ReviewReactions from '../components/ReviewReactions.jsx';
+import ReviewComments from '../components/ReviewComments.jsx';
+import ScrollThumb from '../components/ScrollThumb.jsx';
+import OptionMenu from '../components/OptionMenu.jsx';
 import SpoilerReview from '../components/SpoilerReview.jsx';
+import PrivateBookMemo from '../components/PrivateBookMemo.jsx';
+import BookRating, { AverageBookRating, useBookRating } from '../components/BookRating.jsx';
 import { progressOf, statusOf, READING_STATUS_LABELS } from '../readingProgress.js';
 
+const newestFirst = (a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0) || b.id - a.id;
+const reviewOrder = {
+  pageAsc: (a, b) => a.page - b.page || newestFirst(a, b),
+  pageDesc: (a, b) => b.page - a.page || newestFirst(a, b),
+  newest: newestFirst,
+  likes: (a, b) => (b.likeCount ?? 0) - (a.likeCount ?? 0) || newestFirst(a, b),
+};
+const REVIEW_ORDERS = [
+  ['pageAsc', '페이지 오름차순'], ['pageDesc', '페이지 내림차순'], ['newest', '최신순'], ['likes', '좋아요순'],
+];
+
 export default function Reader({ api, userId, book, setBook, refresh, notify, back, backLabel = '← 책장으로' }) {
+  const rating = useBookRating(api, book.bookId);
   const warningPreferenceKey = `bookmarked.skipSpoilerWarning.${userId}`;
   const [skipWarning, setSkipWarning] = useState(() => {
     try { return localStorage.getItem(warningPreferenceKey) === 'true'; }
@@ -18,6 +35,11 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
   const [currentPage, setCurrentPage] = useState(String(book.currentPage));
   const [page, setPage] = useState('');
   const [content, setContent] = useState('');
+  const [order, setOrder] = useState('pageDesc');
+  const [revealed, setRevealed] = useState({});
+  const [reactionUpdates, setReactionUpdates] = useState({});
+  const focusToggle = useRef(null);
+  const reviewList = useRef(null);
   const tooLong = isReviewContentTooLong(content);
   const [busy, setBusy] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
@@ -33,25 +55,64 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
     return () => document.removeEventListener("pointerdown", closeOutside);
   }, [statusOpen]);
   const [revision, setRevision] = useState(0);
-  const reviews = useResource(signal => api.nearby(book, signal), [api, book.bookId, book.currentPage, revision]);
-  const spoilers = useResource(signal => api.spoilerPreviews(book.bookId, signal), [api, book.bookId, book.currentPage, revision]);
-  const editing = useReviewEditing({ api, notify, onChanged: () => { setRevision(value => value + 1); refresh(); } });
-  const hiddenReviews = spoilers.data.filter(review => review.page > book.currentPage);
+  const status = statusOf(book);
+  const completed = status === 'Completed';
+  const reviews = useResource(signal => api.readingReviews(book, signal), [api, book.bookId, book.currentPage, completed, revision]);
+  const spoilers = useResource(signal => completed ? Promise.resolve([]) : api.spoilerPreviews(book.bookId, signal),
+    [api, book.bookId, book.currentPage, completed, revision]);
+  const editing = useReviewEditing({ api, notify, onChanged: id => {
+    updateRevealed(id, null, false);
+    setRevision(value => value + 1);
+    refresh();
+  } });
+  const spoilerPreviews = completed ? [] : spoilers.data.filter(review => review.page > book.currentPage);
+  const visibleReviews = [
+    ...reviews.data.filter(review => completed || review.page <= book.currentPage),
+    ...spoilerPreviews.map(preview => revealed[preview.id]).filter(Boolean),
+  ].map(review => ({ ...review, ...reactionUpdates[review.id] })).sort(reviewOrder[order]);
+  const hiddenReviews = spoilerPreviews.filter(review => !revealed[review.id]);
+
+  useLayoutEffect(() => {
+    if (focusToggle.current === null) return;
+    document.getElementById(`spoiler-toggle-${focusToggle.current}`)?.focus();
+    focusToggle.current = null;
+  }, [revealed]);
+
+  function updateRevealed(id, review, moveFocus = true) {
+    if (moveFocus) focusToggle.current = id;
+    setRevealed(values => {
+      const next = { ...values };
+      if (review) next[id] = review;
+      else delete next[id];
+      return next;
+    });
+  }
   function rememberSkipWarning() {
     setSkipWarning(true);
     try { localStorage.setItem(warningPreferenceKey, 'true'); }
     catch { /* Keep the preference for this screen if storage is unavailable. */ }
   }
-  const renderReview = (review, hideSpoiler) => editing.editingId === review.id
-    ? <ReviewEditForm key={review.id} review={review} editing={editing}>{hideSpoiler}</ReviewEditForm>
-    : <Review key={review.id} review={review} actions={<>
-      <ReviewReactions review={review} canReact={review.writerId !== userId} api={api} notify={notify} />
-      {review.writerId === userId
-        ? <ReviewOwnerActions review={review} editing={editing}>{hideSpoiler}</ReviewOwnerActions>
-        : hideSpoiler && <div className="review-actions">{hideSpoiler}</div>}
-    </>} />;
+  function renderReview(review) {
+    const openedSpoiler = !completed && review.page > book.currentPage;
+    const hideSpoiler = openedSpoiler && <button id={`spoiler-toggle-${review.id}`} type="button"
+      className="btn-secondary btn-sm spoiler-hide" aria-label={`${review.page}페이지 한줄평 다시 가리기`}
+      aria-expanded onClick={() => { editing.cancelEdit(); updateRevealed(review.id, null); }}>다시 가리기</button>;
+    function renderActions(commentToggle) {
+      if (review.writerId === userId) return <ReviewOwnerActions review={review} editing={editing}>
+        {hideSpoiler}{commentToggle}
+      </ReviewOwnerActions>;
+      return (hideSpoiler || commentToggle) && <div className="review-actions">{hideSpoiler}{commentToggle}</div>;
+    }
+    return editing.editingId === review.id
+      ? <ReviewEditForm key={review.id} review={review} editing={editing}>{hideSpoiler}</ReviewEditForm>
+      : <Review key={review.id} review={review} actions={<>
+        {!review.isPrivate && <ReviewReactions review={review} canReact={review.writerId !== userId} api={api} notify={notify}
+          onChange={summary => setReactionUpdates(values => ({ ...values, [review.id]: summary }))} />}
+        {review.isPrivate ? renderActions() : <ReviewComments review={review} userId={userId} api={api} notify={notify}
+          revealed={openedSpoiler} renderActions={renderActions} />}
+      </>} />;
+  }
   const progress = progressOf(book);
-  const status = statusOf(book);
   const canChangeStatus = progress.total === null || book.completedManually || book.activeStatusOverride;
   async function saveProgress(event) {
     event.preventDefault();
@@ -62,6 +123,7 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
     setBusy(true);
     try {
       const updated = await api.updatePage(book.bookId, value);
+      if (updated.currentPage < book.currentPage || (completed && statusOf(updated) !== 'Completed')) setRevealed({});
       setBook(updated); setCurrentPage(String(updated.currentPage));
       setRevision(value => value + 1); refresh(); notify('진행도 저장됨');
     } catch (e) { notify(e.message, true); }
@@ -73,7 +135,9 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
     if (busy || nextStatus === status) return;
     setBusy(true);
     try {
-      setBook(await api.setReadingStatus(book.bookId, nextStatus));
+      const updated = await api.setReadingStatus(book.bookId, nextStatus);
+      setRevealed({});
+      setBook(updated);
       refresh();
       notify('독서 상태를 변경했어요.');
     } catch (error) {
@@ -100,11 +164,14 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
   return <section className="reader-page">
     <button className="back-button" onClick={back}>{backLabel}</button>
     <div className="reader"><div className="reader-left"><div className="reader-cover-block">
-      <Cover className="reader-cover" src={book.cover} title={book.title} />
+      <div className="reader-cover-stack">
+        <Cover className="reader-cover" src={book.cover} title={book.title} />
+        <BookRating api={api} bookId={book.bookId} rating={rating} canRate={book.currentPage > 0} notify={notify} refresh={refresh} />
+      </div>
       <div className="reader-summary">
         <h1 className="reader-title">{book.title}</h1>
         <div className="reader-author">{book.author}</div>
-        {book.publisher && <div className="reader-publisher">{book.publisher}</div>}
+        <div className="reader-average-rating"><AverageBookRating rating={rating.averageRating} /></div>
         {(status || canChangeStatus) && <div className="reader-status-row" ref={statusControl}
           onKeyDown={event => {
             if (event.key === "Escape" && statusOpen) {
@@ -122,7 +189,7 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
               aria-disabled={busy} onClick={() => { if (!busy) setStatusOpen(open => !open); }}>
               <span className="reader-status-arrow" aria-hidden="true" />
             </button>
-            {statusOpen && <div id={statusMenuId} className="reader-status-popover" role="group" aria-label="독서 상태 선택">
+            {statusOpen && <div id={statusMenuId} className="reader-status-popover option-menu-list" role="group" aria-label="독서 상태 선택">
               {Object.entries(READING_STATUS_LABELS).map(([value, label]) => <button key={value} type="button"
                 className="reader-status-option" aria-pressed={status === value} onClick={() => changeReadingStatus(value)}>
                 <span className={`status-badge status-${value}`}>{label}</span>
@@ -150,21 +217,37 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
         </div>
       </div>
     </div>
-      <div className="book-information"><h2>책 정보</h2><dl><div><dt>저자</dt><dd>{book.author || '정보 없음'}</dd></div><div><dt>출판사</dt><dd>{book.publisher || '정보 없음'}</dd></div><div><dt>ISBN</dt><dd>{book.isbn13 || '정보 없음'}</dd></div><div><dt>총 페이지</dt><dd>{progress.total ?? '정보 없음'}</dd></div></dl></div></div>
-      <div className="reader-main"><div className="section-card"><h2 className="section-title">이 페이지까지의 한줄평</h2><p className="section-description">현재 읽은 페이지({book.currentPage}p) 이하의 한줄평만 보여드려요. 최대 5개까지 표시해요.</p>
-        {reviews.loading ? <Loading /> : reviews.error ? <Empty error onRetry={reviews.retry}>{reviews.error}</Empty> : !reviews.data.length ?
-          <Empty>현재 페이지 이하 한줄평이 없어요.</Empty> : reviews.data.map(review => renderReview(review))}
-        {spoilers.error && <Empty error onRetry={spoilers.retry}>읽지 않은 페이지의 한줄평을 확인하지 못했어요. {spoilers.error}</Empty>}
+      <div className="book-information"><h2>책 정보</h2><dl><div><dt>저자</dt><dd>{book.author || '정보 없음'}</dd></div><div><dt>출판사</dt><dd>{book.publisher || '정보 없음'}</dd></div><div><dt>ISBN</dt><dd>{book.isbn13 || '정보 없음'}</dd></div><div><dt>총 페이지</dt><dd>{progress.total ?? '정보 없음'}</dd></div></dl></div>
+      <PrivateBookMemo userId={userId} isbn13={book.isbn13} bookId={book.bookId} totalPages={book.totalPages} /></div>
+      <div className="reader-main"><div className="section-card">
+        <div className="review-list-toolbar book-list-controls">
+          <h2 className="section-title">{completed ? '전체 한줄평' : '이 페이지까지의 한줄평'}</h2>
+          <OptionMenu label="한줄평 정렬" options={REVIEW_ORDERS} value={order} onChange={setOrder} />
+        </div>
+        <div className="review-list-frame">
+        <div ref={reviewList} className="review-list-scroll" role="region" aria-label="한줄평 목록" tabIndex={0}>
+        {reviews.loading && <Loading />}
+        {reviews.error && <Empty error onRetry={reviews.retry}>{reviews.error}</Empty>}
+        {!reviews.loading && !reviews.error && !visibleReviews.length &&
+          <Empty>{completed ? '아직 한줄평이 없어요.' : '현재 페이지 이하 한줄평이 없어요.'}</Empty>}
+        {visibleReviews.map(renderReview)}
+        {!completed && spoilers.error && <Empty error onRetry={spoilers.retry}>읽지 않은 페이지의 한줄평을 확인하지 못했어요. {spoilers.error}</Empty>}
         {hiddenReviews.length > 0 && <section className="spoiler-reviews" aria-labelledby="spoiler-reviews-title">
           <h3 id="spoiler-reviews-title">읽지 않은 페이지의 한줄평</h3>
           {hiddenReviews.map(preview => <SpoilerReview key={preview.id} preview={preview} api={api} notify={notify}
-            renderReview={renderReview} skipWarning={skipWarning} rememberSkipWarning={rememberSkipWarning} />)}
+            onReveal={review => updateRevealed(preview.id, review)}
+            skipWarning={skipWarning} rememberSkipWarning={rememberSkipWarning} />)}
         </section>}
+        </div>
+        <ScrollThumb scrollRef={reviewList} />
+        </div>
       </div>
         <form className="section-card review-form" onSubmit={createReview}><h2 className="section-title">한줄평 작성하기</h2>
-          <Field label="페이지" id="review-page" type="number" min="1" step="1" placeholder="쪽수" required value={page} onChange={e => setPage(e.target.value)} />
+          <Field label="페이지" hideLabel id="review-page" type="number" min="1" step="1" placeholder="쪽수" required value={page} onChange={e => setPage(e.target.value)} />
           <ReviewContentField id="review-content" value={content} tooLong={tooLong}
-            placeholder="이 페이지에서의 한 줄 감상…" onChange={e => setContent(e.target.value)} />
-          <button className="btn-primary" disabled={busy || tooLong}>등록</button>
+            onChange={e => setContent(e.target.value)} />
+          <div className="review-submit-row">
+            <button className="btn-primary" disabled={busy || tooLong}>등록</button>
+          </div>
         </form></div></div></section>;
 }

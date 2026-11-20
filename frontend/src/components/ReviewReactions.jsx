@@ -5,7 +5,7 @@ const kinds = [
   { type: 'empathy', label: '공감', countKey: 'empathyCount' },
 ];
 
-export default function ReviewReactions({ review, canReact = false, api, notify }) {
+export default function ReviewReactions({ review, canReact = false, api, notify, onChange }) {
   const [updated, setUpdated] = useState(null);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -17,7 +17,9 @@ export default function ReviewReactions({ review, canReact = false, api, notify 
     pending.current = true;
     setBusy(true);
     try {
-      setUpdated(await api.setReviewReaction(review.id, type, !selected.includes(type)));
+      const result = await api.setReviewReaction(review.id, type, !selected.includes(type));
+      setUpdated(result);
+      onChange?.(result);
     } catch (error) {
       notify(error.message, true);
     } finally {

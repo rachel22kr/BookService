@@ -1,7 +1,7 @@
 import { AppDbContext } from "../../Data/AppDbContext";
 import { IConfiguration } from "../../Common/Configuration";
 import { ExternalServiceError, InvalidOperationError } from "../../Common/Http/Errors";
-import { fetchJsonWithRetry } from "../../Common/Http/ExternalHttp";
+import { DEFAULT_RETRY_OPTIONS, fetchJsonWithRetry } from "../../Common/Http/ExternalHttp";
 import { InputValidator, isNullOrWhiteSpace } from "../../Common/Validators/InputValidator";
 import { KakaoBookDocument, KakaoBookResponse } from "../Dtos/Kakao/KakaoBookResponse";
 import { BookDto } from "../Dtos/BookDto";
@@ -9,7 +9,7 @@ import { BookQueryDto } from "../Dtos/BookQueryDto";
 import { BookSearchResultDto } from "../Dtos/BookSearchResultDto";
 import { SeojiDoc, SeojiResponse } from "../Dtos/Seoji/SeojiResponse";
 import { genreFromKdc, parsePageCount, seojiClassCode } from "../Genre";
-import { IBookService } from "./IBookService";
+import { BookSearchOptions, IBookService } from "./IBookService";
 
 // C# Uri.EscapeDataString과 동일 (RFC 3986 unreserved 외 모두 인코딩)
 function escapeDataString(value: string): string {
@@ -90,16 +90,44 @@ export class BookService implements IBookService {
     return result.rows;
   }
 
-  // 카카오 책 검색 API로 책 검색 (제목 키워드). 페이지 수·장르는 책장 추가 시 lookupByIsbn으로 채움
-  async searchKakao(keyword: string): Promise<BookSearchResultDto[]> {
+  async searchKakao(keyword: string, { field = "title", genres = [], sort }: BookSearchOptions = {}): Promise<BookSearchResultDto[]> {
+    const target = field === "author" ? "person" : field;
     const url =
       "https://dapi.kakao.com/v3/search/book" +
       `?query=${escapeDataString(keyword)}` +
-      "&target=title" +
-      "&size=20";
+      `&target=${target}` +
+      "&size=20" +
+      (sort === "latest" ? "&sort=latest" : "");
 
     const data = await fetchJsonWithRetry<KakaoBookResponse | null>(KAKAO, url, this.kakaoHeaders());
-    return (data?.documents ?? []).map(fromKakao);
+    const books = (data?.documents ?? []).map(fromKakao);
+    if (!genres.length) return books;
+    return this.filterSearchGenres(books, genres);
+  }
+
+  private async filterSearchGenres(books: BookSearchResultDto[], genres: readonly string[]): Promise<BookSearchResultDto[]> {
+    const isbns = [...new Set(books.map(book => book.isbn13).filter(Boolean))];
+    if (!isbns.length) return [];
+    const { rows } = await this.db.query<{ isbn13: string; genre: string }>(
+      `SELECT "Isbn13" AS isbn13, "Genre" AS genre FROM "Books"
+       WHERE "Isbn13" = ANY($1::text[]) AND NULLIF(BTRIM("Genre"), '') IS NOT NULL`,
+      [isbns]
+    );
+    const known = new Map(rows.map(row => [row.isbn13, row.genre]));
+    const missing = isbns.filter(isbn => !known.has(isbn));
+    if (!isNullOrWhiteSpace(this.config.get("Nl:CertKey"))) {
+      const parallelLookups = 5;
+      for (let offset = 0; offset < missing.length; offset += parallelLookups) {
+        await Promise.all(missing.slice(offset, offset + parallelLookups).map(async isbn => {
+          const match = await this.lookupSeoji(isbn, { ...DEFAULT_RETRY_OPTIONS, maxAttempts: 1 });
+          if (match?.genre) known.set(isbn, match.genre);
+        }));
+      }
+    }
+    return books.flatMap(book => {
+      const genre = known.get(book.isbn13);
+      return genre && genres.includes(genre) ? [{ ...book, genre }] : [];
+    });
   }
 
   // 카카오 ISBN 단건 조회 (제목·저자·표지, 페이지 수 X)
@@ -119,7 +147,7 @@ export class BookService implements IBookService {
   }
 
   // 국립중앙도서관 ISBN 서지정보로 단건 조회 (페이지 수·KDC). 인증키가 없으면 null
-  async lookupSeoji(isbn13: string): Promise<BookSearchResultDto | null> {
+  async lookupSeoji(isbn13: string, retryOptions = DEFAULT_RETRY_OPTIONS): Promise<BookSearchResultDto | null> {
     const certKey = this.config.get("Nl:CertKey");
     if (isNullOrWhiteSpace(certKey)) return null;
 
@@ -132,7 +160,7 @@ export class BookService implements IBookService {
       "&page_size=10" +
       `&isbn=${escapeDataString(isbn13)}`;
 
-    const data = await fetchJsonWithRetry<SeojiResponse | null>(SEOJI, url);
+    const data = await fetchJsonWithRetry<SeojiResponse | null>(SEOJI, url, {}, retryOptions);
     if (!Array.isArray(data?.docs)) {
       if (data?.ERR_CODE || data?.ERR_MESSAGE || data?.RESULT)
         throw new ExternalServiceError(`${SEOJI} 오류: ${data.ERR_CODE ?? ""} ${data.ERR_MESSAGE ?? data.RESULT ?? ""}`.trim());

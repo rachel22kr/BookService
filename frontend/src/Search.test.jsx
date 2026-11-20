@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Search from './pages/Search.jsx';
 
@@ -12,7 +12,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 function setup(overrides = {}) {
-  const api = { shelf: vi.fn().mockResolvedValue([]), likes: vi.fn().mockResolvedValue([]), search: vi.fn().mockResolvedValue([book]), add: vi.fn().mockResolvedValue({ ...book, bookId: 1, currentPage: 0, totalPages: 100 }), ...overrides };
+  const api = { shelf: vi.fn().mockResolvedValue([]), likes: vi.fn().mockResolvedValue([]), recommendations: vi.fn().mockResolvedValue([]), search: vi.fn().mockResolvedValue([book]), add: vi.fn().mockResolvedValue({ ...book, bookId: 1, currentPage: 0, totalPages: 100 }), ...overrides };
   const props = { api, notify: vi.fn(), refresh: vi.fn() };
   const view = render(<Search {...props} />);
   return { ...props, view, actor: userEvent.setup() };
@@ -24,6 +24,82 @@ async function search(actor, keyword = '책') {
 }
 
 describe('search and add books', () => {
+  it('orders the search results by average rating with unrated books last', async () => {
+    const higher = { ...book, title: '별점 높은 책', isbn13: '9780000000002' };
+    const unrated = { ...book, title: '평가 없는 책', isbn13: '9780000000003' };
+    const { actor, api } = setup({
+      search: vi.fn().mockResolvedValue([unrated, book, higher]),
+      ratingsByIsbn: vi.fn().mockResolvedValue({ [book.isbn13]: 3, [higher.isbn13]: 4.5 }),
+    });
+    await search(actor);
+    const results = within(screen.getByRole('region', { name: '도서 검색 결과' }));
+    const byline = within((await results.findByText(book.title)).closest('article'));
+    await byline.findByText('평균 3.0');
+    expect(byline.getByText(`${book.author} | ${book.publisher}`).nextElementSibling).toBe(byline.getByText('평균 3.0'));
+    const sort = screen.getByRole('button', { name: '도서 검색 결과 정렬: 정확도순' });
+    expect(sort.parentElement.nextElementSibling.textContent).toContain('장르별 보기');
+    await actor.click(sort);
+    let options = screen.getByRole('group', { name: '검색 결과 정렬 방식' });
+    await actor.click(within(options).getByRole('button', { name: '별점순' }));
+    expect(results.getAllByRole('article').map(card => card.querySelector('.book-title').textContent))
+      .toEqual([higher.title, book.title, unrated.title]);
+    expect(sort.getAttribute('aria-label')).toBe('도서 검색 결과 정렬: 별점순');
+    await actor.click(sort);
+    options = screen.getByRole('group', { name: '검색 결과 정렬 방식' });
+    await actor.click(within(options).getByRole('button', { name: '최신 출판순' }));
+    expect(api.search.mock.lastCall[2]).toMatchObject({ sort: 'latest' });
+  });
+
+  it('filters recommendations by a minimum rating independently of sorting', async () => {
+    const books = [
+      { ...book, bookId: 1, title: '낮은 평점', averageRating: 3, reasons: [] },
+      { ...book, bookId: 2, title: '높은 평점', averageRating: 4.5, reasons: [] },
+      { ...book, bookId: 3, title: '평가 없음', averageRating: null, reasons: [] },
+    ];
+    const { actor } = setup({ recommendations: vi.fn().mockResolvedValue(books) });
+    const area = within(screen.getByRole('region', { name: '추천 도서' }));
+    const sort = await area.findByRole('button', { name: '추천 도서 정렬: 인기순' });
+    const shown = () => area.getAllByRole('article').map(card => card.querySelector('.title-link').textContent);
+    await actor.click(sort);
+    await actor.click(within(area.getByRole('group', { name: '추천 도서 정렬' })).getByRole('button', { name: '별점순' }));
+    expect(shown()).toEqual(['높은 평점', '낮은 평점', '평가 없음']);
+    await actor.click(area.getByText('필터'));
+    await actor.type(area.getByLabelText('평균 별점 (최소)'), '4');
+    expect(shown()).toEqual(['높은 평점']);
+    expect(sort.getAttribute('aria-label')).toBe('추천 도서 정렬: 별점순');
+  });
+
+  it('searches by the selected field and applies genres to the last submitted keyword', async () => {
+    const { actor, api } = setup();
+    await actor.click(screen.getByRole('button', { name: '검색 기준: 제목' }));
+    await actor.click(screen.getByRole('button', { name: '저자', exact: true }));
+    const author = screen.getByRole('textbox', { name: '저자 이름' });
+    expect(document.activeElement).toBe(author);
+    await actor.type(author, '김영하{Enter}');
+    await screen.findByText('검색 결과 1권');
+    expect(api.search).toHaveBeenLastCalledWith('김영하', expect.any(AbortSignal), { field: 'author', genres: [] });
+    await actor.click(screen.getByRole('button', { name: '검색 기준: 저자' }));
+    await actor.click(screen.getByRole('button', { name: '출판사', exact: true }));
+    await actor.click(screen.getByText('장르별 보기'));
+    await actor.click(screen.getByRole('checkbox', { name: '소설' }));
+    await actor.click(screen.getByRole('checkbox', { name: '에세이' }));
+    await actor.click(screen.getByRole('button', { name: '적용' }));
+    expect(api.search).toHaveBeenLastCalledWith('김영하', expect.any(AbortSignal), { field: 'author', genres: ['소설', '에세이'] });
+    expect(screen.queryByLabelText('적용한 장르')).toBeNull();
+    const publisher = screen.getByRole('textbox', { name: '출판사 이름' });
+    await actor.clear(publisher);
+    await actor.type(publisher, '민음사{Enter}');
+    expect(api.search).toHaveBeenLastCalledWith('민음사', expect.any(AbortSignal), { field: 'publisher', genres: ['소설', '에세이'] });
+    await actor.click(screen.getByText('장르별 보기 (2)'));
+    expect(screen.getByRole('checkbox', { name: '소설' }).checked).toBe(true);
+    await actor.click(screen.getByRole('button', { name: '전체 선택' }));
+    expect(screen.getAllByRole('checkbox').every(option => option.checked)).toBe(true);
+    await actor.click(screen.getByRole('button', { name: '장르 선택 초기화' }));
+    expect(screen.getAllByRole('checkbox').every(option => !option.checked)).toBe(true);
+    await actor.click(screen.getByRole('button', { name: '적용' }));
+    expect(api.search).toHaveBeenLastCalledWith('민음사', expect.any(AbortSignal), { field: 'publisher', genres: [] });
+  });
+
   it('matches owned ISBNs using trim only and keeps unowned editions available', async () => {
     const { actor, api } = setup({
       shelf: vi.fn().mockResolvedValue([{ ...book, isbn13: ` ${book.isbn13} ` }, { isbn13: null }]),
@@ -127,7 +203,7 @@ describe('search and add books', () => {
 
   it('prevents blank searches and trims keywords submitted by Enter and the search button', async () => {
     const { api, actor } = setup();
-    expect(screen.getByRole('status').textContent).toContain('책 제목을 입력');
+    expect(within(screen.getByRole('region', { name: '도서 검색 결과' })).getByRole('status').textContent).toContain('책 제목을 입력');
     await search(actor, '   ');
     expect(api.search).not.toHaveBeenCalled();
     expect(screen.getByRole('alert').textContent).toBe('검색어를 입력해주세요.');
@@ -145,11 +221,14 @@ describe('search and add books', () => {
     const request = deferred();
     const { actor } = setup({ search: vi.fn().mockReturnValue(request.promise) });
     await search(actor);
-    expect(screen.getByRole('status').getAttribute('aria-busy')).toBe('true');
+    expect(within(screen.getByRole('region', { name: '도서 검색 결과' })).getByRole('status').getAttribute('aria-busy')).toBe('true');
     request.resolve([book, { ...book, isbn13: '9780000000002', title: '표지 없는 책', cover: '' }]);
     await screen.findByText(book.title);
-    expect(screen.getAllByText(book.author)).toHaveLength(2);
-    expect(screen.getAllByText(book.publisher)).toHaveLength(2);
+    const cards = screen.getAllByRole('article');
+    expect(cards).toHaveLength(2);
+    for (const card of cards) {
+      expect(within(card).getByText(book.author + ' | ' + book.publisher)).toBeTruthy();
+    }
     expect(screen.getAllByLabelText('표지 없음')).toHaveLength(1);
     fireEvent.error(screen.getByRole('img', { name: `${book.title} 표지` }));
     expect(screen.getAllByLabelText('표지 없음')).toHaveLength(2);
@@ -211,7 +290,7 @@ describe('search and add books', () => {
     expect(api.add).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['읽기 전과 읽는 중인 책은 합쳐서 최대 3권까지 담을 수 있습니다.', '서버에 연결할 수 없습니다.'])('shows an add failure and allows retry without claiming ownership: %s', async message => {
+  it.each(['해당 책 정보를 찾을 수 없습니다.', '서버에 연결할 수 없습니다.'])('shows an add failure and allows retry without claiming ownership: %s', async message => {
     const { actor, api, refresh, notify } = setup({ add: vi.fn().mockRejectedValueOnce(new Error(message)).mockResolvedValueOnce({ ...book, bookId: 1 }) });
     await search(actor);
     await actor.click(await screen.findByRole('button', { name: '+ 내 책장에 추가' }));

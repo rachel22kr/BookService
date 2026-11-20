@@ -15,6 +15,8 @@ import { OAuthStateStore } from "./auth/Services/OAuthStateStore";
 import { OAuthController } from "./auth/Controllers/OAuthController";
 import { createEmailSender } from "./Common/Mail/EmailSender";
 import { BookService } from "./books/Services/BookService";
+import { BookRatingService } from "./books/Services/BookRatingService";
+import { BookRatingController } from "./books/Controllers/BookRatingController";
 import { MyBookService } from "./books/Services/MyBookService";
 import { LibraryController } from "./books/Controllers/LibraryController";
 import { BookRegistrationService } from "./books/Services/BookRegistrationService";
@@ -75,6 +77,7 @@ async function main() {
   app.use("/api/library/books", BookRegistrationController(bookRegistrationService, authorize));
   app.use("/api/library", LibraryController(bookService));
   app.use("/api/mybooks", MyBookController(myBookService, authorize));
+  app.use("/api/ratings", BookRatingController(new BookRatingService(db), authorize));
   app.use("/api/likes", LikeController(likeService, authorize));
   app.use("/api/review", ReviewController(reviewService, authorize));
   app.use("/api/taste", TasteController(tasteService, authorize));

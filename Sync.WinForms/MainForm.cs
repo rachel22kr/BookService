@@ -107,7 +107,7 @@ public partial class MainForm : Form
 
         RoundedPanel card1 = CreateMenuCard(
             "읽고 있는 책 설정",
-            "현재 읽는 책을 최대 3권까지 등록하고 관리할 수 있어요.",
+            "책을 등록하고 독서 진행 상황을 관리할 수 있어요.",
             "내 책장 열기",
             new Point(285, 190)
         );

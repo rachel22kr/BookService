@@ -45,7 +45,7 @@ export default function Shelf({ api, revision, refresh, notify, openBook, search
                   <div className="progress-bar" style={{ width: `${percent}%` }} />
                 </div>
                 <span className="shelf-progress-percent">{percent}%</span>
-              </div> : <p className="shelf-progress-text">진행률 계산 불가 · {total === null ? '전체 페이지 정보 없음' : '현재 페이지 정보 없음'}</p>}
+              </div> : <p className="shelf-progress-text">{total === null ? '전체 페이지 정보 없음' : '진행률 계산 불가 · 현재 페이지 정보 없음'}</p>}
             </div>
             <div className="shelf-actions">
               <button className="btn-danger btn-sm" disabled={removing !== null} onClick={e => { e.stopPropagation(); setConfirming(book); }}>제거</button>

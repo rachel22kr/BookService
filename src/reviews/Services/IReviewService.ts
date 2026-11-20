@@ -2,6 +2,7 @@ import { CreateReviewDto } from "../Dtos/CreateReviewDto";
 import { MyReviewDto } from "../Dtos/MyReviewDto";
 import { ReactionSummaryDto, ReactionType } from "../Dtos/ReactionDto";
 import { ReviewDto } from "../Dtos/ReviewDto";
+import { ReviewCommentDto } from "../Dtos/ReviewCommentDto";
 import { ReviewQueryDto } from "../Dtos/ReviewQueryDto";
 import { UpdateReviewDto } from "../Dtos/UpdateReviewDto";
 
@@ -20,6 +21,9 @@ export interface IReviewService {
 
   getSpoilerPreviews(userId: number, bookId: number): Promise<Pick<ReviewDto, "id" | "page">[]>;
   revealReview(userId: number, reviewId: number): Promise<ReviewDto | null>;
+  getComments(userId: number, reviewId: number, reveal: boolean): Promise<ReviewCommentDto[] | null>;
+  addComment(userId: number, reviewId: number, content: string, reveal: boolean): Promise<ReviewCommentDto | null>;
+  deleteComment(userId: number, reviewId: number, commentId: number): Promise<boolean>;
 
   // 현재 페이지 기준 가장 가까운 한줄평 1개
   getClosestReview(userId: number, query: ReviewQueryDto): Promise<ReviewDto | null>;

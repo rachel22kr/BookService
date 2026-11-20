@@ -12,8 +12,6 @@ import { findOrCreateBookByIsbn } from "./BookCatalog";
 import { IBookService } from "./IBookService";
 import { IMyBookService } from "./IMyBookService";
 
-const MAX_ACTIVE_BOOKS = 3;
-
 export class MyBookService implements IMyBookService {
   constructor(private readonly db: AppDbContext, private readonly bookService: IBookService) {}
 
@@ -22,8 +20,6 @@ export class MyBookService implements IMyBookService {
     if (isNullOrWhiteSpace(dto.isbn13))
       throw new BadHttpRequestError("ISBN13이 필요합니다.");
 
-    // Check before the external lookup and again under the lock before inserting.
-    await this.ensureActiveBookSlot(this.db, userId);
     const book = await findOrCreateBookByIsbn(this.db, this.bookService, dto.isbn13.trim());
 
     return this.withShelfLock(userId, async client => {
@@ -34,7 +30,6 @@ export class MyBookService implements IMyBookService {
       if ((exists.rowCount ?? 0) > 0)
         throw new InvalidOperationError("이미 위시리스트에 등록된 책입니다.");
 
-      await this.ensureActiveBookSlot(client, userId);
       const { rows: [userBook] } = await client.query<UserBook>(
         `INSERT INTO "UserBooks" ("UserId", "BookId", "CurrentPage", "AddedAt")
          VALUES ($1, $2, $3, $4)
@@ -82,15 +77,15 @@ export class MyBookService implements IMyBookService {
       if (book.totalPages > 0 && dto.currentPage > book.totalPages)
         throw new BadHttpRequestError(`페이지는 총 페이지 수(${book.totalPages})를 넘을 수 없습니다.`);
 
-      const wasCompleted = statusOf(userBook, book) === "Completed";
-      const willBeCompleted = readingStatusOf(dto.currentPage, book.totalPages, userBook.completedManually) === "Completed";
-      if (wasCompleted && !willBeCompleted) await this.ensureActiveBookSlot(client, userId);
-
+      // Saving a page on a book of unknown length resumes page-based reading.
+      const completedManually = book.totalPages > 0 && userBook.completedManually;
       await client.query(
-        `UPDATE "UserBooks" SET "CurrentPage" = $1, "ActiveStatusOverride" = NULL WHERE "Id" = $2`,
-        [dto.currentPage, userBook.id]
+        `UPDATE "UserBooks"
+         SET "CurrentPage" = $1, "CompletedManually" = $3, "ActiveStatusOverride" = NULL
+         WHERE "Id" = $2`,
+        [dto.currentPage, userBook.id, completedManually]
       );
-      return toDto(book, { ...userBook, currentPage: dto.currentPage, activeStatusOverride: null });
+      return toDto(book, { ...userBook, currentPage: dto.currentPage, completedManually, activeStatusOverride: null });
     });
   }
 
@@ -122,27 +117,11 @@ export class MyBookService implements IMyBookService {
       completedManually: status === "Completed",
       activeStatusOverride: status === "Completed" ? null : status,
     };
-    if (statusOf(userBook, book) === "Completed" && statusOf(updated, book) !== "Completed")
-      await this.ensureActiveBookSlot(client, userBook.userId);
-
     await client.query(
       `UPDATE "UserBooks" SET "CompletedManually" = $1, "ActiveStatusOverride" = $2 WHERE "Id" = $3`,
       [updated.completedManually, updated.activeStatusOverride, userBook.id]
     );
     return toDto(book, updated);
-  }
-
-  private async ensureActiveBookSlot(db: Pick<AppDbContext, "query">, userId: number): Promise<void> {
-    const { rows: [{ count }] } = await db.query<{ count: number }>(
-      `SELECT COUNT(*)::int AS count
-       FROM "UserBooks" ub
-       INNER JOIN "Books" b ON b."Id" = ub."BookId"
-       WHERE ub."UserId" = $1 AND NOT ub."CompletedManually"
-         AND (ub."ActiveStatusOverride" IS NOT NULL OR b."TotalPages" <= 0 OR ub."CurrentPage" < b."TotalPages")`,
-      [userId]
-    );
-    if (count >= MAX_ACTIVE_BOOKS)
-      throw new InvalidOperationError(`읽기 전과 읽는 중인 책은 합쳐서 최대 ${MAX_ACTIVE_BOOKS}권까지 담을 수 있습니다.`);
   }
 
   private async withShelfLock<T>(userId: number, action: (client: PoolClient) => Promise<T>): Promise<T> {

@@ -1,11 +1,12 @@
 import { AppDbContext } from "../../Data/AppDbContext";
 import { BadHttpRequestError } from "../../Common/Http/Errors";
 import { BOOK_GENRES } from "../../books/Genre";
+import { AVERAGE_RATING_SQL } from "../../books/Services/BookRatingService";
 import {
   GenreOptionDto, MAX_GENRE_LENGTH, MAX_PREFERRED_GENRES, RecommendationDto, TasteProfileDto,
 } from "../Dtos/TasteDto";
 import {
-  buildVectors, CandidateBook, GenreSignal, ReadRecord, rankGenres, recommend, similarReaders, TASTE_WEIGHTS, topGenre,
+  buildVectors, GenreSignal, rankGenres, similarReaders, TASTE_WEIGHTS, topGenre,
 } from "./TasteAlgorithm";
 
 // 사용자별 장르 가중치 (TASTE_WEIGHTS 숫자 상수만 SQL에 넣음)
@@ -22,21 +23,19 @@ const GENRE_SIGNALS_SQL = `
     UNION ALL
     SELECT r."WriterId", b."Genre", ${TASTE_WEIGHTS.review}
     FROM "Reviews" r JOIN "Books" b ON b."Id" = r."BookId"
-    WHERE b."Genre" IS NOT NULL
+    WHERE b."Genre" IS NOT NULL AND NOT r."IsPrivate"
     UNION ALL
     SELECT rr."UserId", b."Genre", ${TASTE_WEIGHTS.reaction}
     FROM "ReviewReactions" rr
     JOIN "Reviews" r ON r."Id" = rr."ReviewId"
     JOIN "Books" b ON b."Id" = r."BookId"
-    WHERE b."Genre" IS NOT NULL
+    WHERE b."Genre" IS NOT NULL AND NOT r."IsPrivate"
   ) s
   GROUP BY "UserId", genre`;
 
-// 누가 어떤 책을 읽었는지 (책장에 있거나 한줄평을 쓴 책)
-const READ_RECORDS_SQL = `
-  SELECT "UserId" AS "userId", "BookId" AS "bookId" FROM "UserBooks"
-  UNION
-  SELECT "WriterId", "BookId" FROM "Reviews"`;
+type RecommendationCandidate = Omit<RecommendationDto, "score" | "reasons"> & { likeCount: number };
+
+const popularityOf = (book: RecommendationCandidate) => book.shelfCount + book.likeCount;
 
 export class TasteService {
   constructor(private readonly db: AppDbContext) {}
@@ -55,7 +54,7 @@ export class TasteService {
     const [preferences, vectors] = await Promise.all([this.loadPreferredGenres(), this.loadVectors()]);
     const preferred = preferences.get(userId) ?? [];
 
-    // The profile summarizes saved choices. Recommendation scores still use all reading activity.
+    // The profile summarizes saved choices, with reading activity informing their weights.
     const profileVectors = new Map(vectors);
     for (const [id, genres] of preferences) {
       const activity = vectors.get(id);
@@ -115,21 +114,54 @@ export class TasteService {
     if (take <= 0) take = 10;
     take = Math.min(take, 50);
 
-    const [vectors, records, books] = await Promise.all([
-      this.loadVectors(),
-      this.db.query<ReadRecord>(READ_RECORDS_SQL).then((r) => r.rows),
+    const [preferences, books] = await Promise.all([
+      this.db.query<{ genre: string }>(
+        `SELECT "Genre" AS genre FROM "UserPreferredGenres" WHERE "UserId" = $1`, [userId],
+      ).then(result => new Set(result.rows.map(row => row.genre))),
       // 책장에 바로 추가할 수 있도록 ISBN13이 있는 책만 후보
-      this.db.query<CandidateBook & Omit<RecommendationDto, "bookId" | "score" | "reasons">>(
-        `SELECT "Id" AS id, "Title" AS title, "Author" AS author, "Publisher" AS publisher, "Cover" AS cover,
-                "Isbn13" AS isbn13, "TotalPages" AS "totalPages", "Genre" AS genre
-         FROM "Books" WHERE "Isbn13" IS NOT NULL AND "Isbn13" <> ''`
+      this.db.query<RecommendationCandidate>(
+        `SELECT b."Id" AS "bookId", b."Title" AS title, b."Author" AS author, b."Publisher" AS publisher, b."Cover" AS cover,
+                b."Isbn13" AS isbn13, b."TotalPages" AS "totalPages", b."Genre" AS genre,
+                COALESCE(shelf.count, 0)::int AS "shelfCount",
+                COALESCE(likes.count, 0)::int AS "likeCount",
+                COALESCE(reactions.count, 0)::int AS "reactionCount", ratings.average AS "averageRating"
+         FROM "Books" b
+         LEFT JOIN (
+           SELECT "BookId", COUNT(DISTINCT "UserId") AS count FROM "UserBooks" GROUP BY "BookId"
+         ) shelf ON shelf."BookId" = b."Id"
+         LEFT JOIN (
+           SELECT "BookId", COUNT(*) AS count FROM "BookLikes" GROUP BY "BookId"
+         ) likes ON likes."BookId" = b."Id"
+         LEFT JOIN (
+           SELECT "BookId", SUM("LikeCount") + SUM("EmpathyCount") AS count
+           FROM "Reviews" WHERE NOT "IsPrivate" GROUP BY "BookId"
+         ) reactions ON reactions."BookId" = b."Id"
+         LEFT JOIN (
+           SELECT "BookId", ${AVERAGE_RATING_SQL} AS average FROM "BookRatings" GROUP BY "BookId"
+         ) ratings ON ratings."BookId" = b."Id"
+         WHERE b."Isbn13" IS NOT NULL AND b."Isbn13" <> ''
+           AND NOT EXISTS (SELECT 1 FROM "UserBooks" ub WHERE ub."UserId" = $1 AND ub."BookId" = b."Id")
+           AND NOT EXISTS (SELECT 1 FROM "Reviews" r WHERE r."WriterId" = $1 AND r."BookId" = b."Id")`,
+        [userId],
       ).then((r) => r.rows),
     ]);
 
-    const byId = new Map(books.map((b) => [b.id, b]));
-    return recommend(userId, vectors, records, books, take).map((s) => {
-      const { id: _id, ...book } = byId.get(s.bookId)!;
-      return { bookId: s.bookId, ...book, score: s.score, reasons: s.reasons };
+    const matches = books.filter(book => book.genre !== null && preferences.has(book.genre));
+    const ranked = (matches.length ? matches : books).sort((a, b) =>
+      popularityOf(b) - popularityOf(a) || b.shelfCount - a.shelfCount || b.bookId - a.bookId);
+    const highestPopularity = ranked.length ? popularityOf(ranked[0]) : 0;
+
+    return ranked.slice(0, take).map(candidate => {
+      const { likeCount, ...book } = candidate;
+      const reasons: string[] = [];
+      if (matches.length) reasons.push(`선호 장르 '${book.genre}'`);
+      if (book.shelfCount > 0) reasons.push(`독자 ${book.shelfCount}명이 내 책장에 담은 책`);
+      if (likeCount > 0) reasons.push(`독자 ${likeCount}명이 좋아요를 누른 책`);
+      return {
+        ...book,
+        score: highestPopularity ? Math.round(popularityOf(candidate) / highestPopularity * 1000) / 1000 : 0,
+        reasons,
+      };
     });
   }
 

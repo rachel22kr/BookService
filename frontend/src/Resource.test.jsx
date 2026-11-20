@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Shelf from './pages/Shelf.jsx';
 import Search from './pages/Search.jsx';
@@ -29,9 +29,10 @@ describe('request state recovery', () => {
 
   it('retries the submitted search even when the input has since changed', async () => {
     const actor = userEvent.setup();
-    const api = { shelf: vi.fn().mockResolvedValue([]), likes: vi.fn().mockResolvedValue([]), search: vi.fn().mockRejectedValueOnce(new Error('검색 실패')).mockResolvedValueOnce([]) };
+    const api = { shelf: vi.fn().mockResolvedValue([]), likes: vi.fn().mockResolvedValue([]), recommendations: vi.fn().mockResolvedValue([]), search: vi.fn().mockRejectedValueOnce(new Error('검색 실패')).mockResolvedValueOnce([]) };
     render(<Search api={api} notify={noop} refresh={noop} />);
-    expect(screen.getByRole('status').textContent).toContain('책 제목');
+    const results = within(screen.getByRole('region', { name: '도서 검색 결과' }));
+    expect(results.getByRole('status').textContent).toContain('책 제목');
     const input = screen.getByRole('textbox');
     await actor.type(input, '첫 검색{Enter}');
     await screen.findByRole('alert');
@@ -40,7 +41,7 @@ describe('request state recovery', () => {
     await actor.click(screen.getByRole('button', { name: '다시 시도' }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(api.search.mock.calls.map(call => call[0])).toEqual(['첫 검색', '첫 검색']);
-    expect(screen.getByRole('status').textContent).toContain('결과 없음');
+    expect(results.getByRole('status').textContent).toContain('결과 없음');
   });
 
   it('ignores an obsolete result after a dependency changes', async () => {

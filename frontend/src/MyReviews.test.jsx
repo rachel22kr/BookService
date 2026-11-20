@@ -6,7 +6,7 @@ import MyReviews from './pages/MyReviews.jsx';
 
 afterEach(cleanup);
 
-it('groups real response records by month and counts each book by its ID without dropping reviews', async () => {
+it('shows one month at a time and counts each book by its ID across all months', async () => {
   const records = [
     { id: 1, bookId: 10, bookTitle: '같은 제목', page: 12, content: '첫 감상', createdAt: '2026-10-15T12:00:00+09:00' },
     { id: 2, bookId: 20, bookTitle: '같은 제목', page: 25, content: '다른 책 감상', createdAt: '2026-10-10T12:00:00+09:00' },
@@ -15,10 +15,15 @@ it('groups real response records by month and counts each book by its ID without
   render(<MyReviews api={{ mine: vi.fn().mockResolvedValue(records) }} revision={0} />);
   await screen.findByRole('heading', { name: '2026년 10월' });
   const october = screen.getByRole('heading', { name: '2026년 10월' }).closest('section');
-  const september = screen.getByRole('heading', { name: '2026년 9월' }).closest('section');
   expect(within(october).getAllByRole('article')).toHaveLength(2);
+  const actor = userEvent.setup();
+  expect(screen.getByRole('button', { name: '다음 달' }).disabled).toBe(true);
+  expect(screen.queryByText('지난달 감상')).toBeNull();
+  await actor.click(screen.getByRole('button', { name: '이전 달' }));
+  const september = screen.getByRole('heading', { name: '2026년 9월' }).closest('section');
   expect(within(september).getAllByRole('article')).toHaveLength(1);
   expect(within(september).getByText('지난달 감상')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '이전 달' }).disabled).toBe(true);
   const summary = screen.getByLabelText('감상 기록 요약');
   expect(within(summary).getByText('전체 (3)')).toBeTruthy();
   expect(within(summary).getByText('같은 제목 (2)')).toBeTruthy();
@@ -39,10 +44,20 @@ it('sorts instants newest first and groups by Seoul month/year across UTC bounda
   ]);
   render(<MyReviews api={{ mine: vi.fn().mockResolvedValue(records) }} revision={0} />);
   await screen.findByRole('heading', { name: '2027년 1월' });
-  expect(monthNames()).toEqual(['2027년 1월', '2026년 11월', '2026년 10월', '2026년 1월', '2025년 12월']);
+  expect(monthNames()).toEqual(['2027년 1월']);
   expect(screen.getAllByRole('article').map(article => within(article).getByText(/^감상 /).textContent))
-    .toEqual(['감상 6', '감상 4', '감상 2', '감상 5', '감상 3', '감상 1']);
+    .toEqual(['감상 6']);
+  const actor = userEvent.setup();
+  await actor.click(screen.getByRole('button', { name: '이전 달' }));
+  expect(monthNames()).toEqual(['2026년 12월']);
+  expect(screen.getByText('이달에 작성한 감상평이 없어요.')).toBeTruthy();
+  await actor.click(screen.getByRole('button', { name: '다음 달' }));
+  expect(monthNames()).toEqual(['2027년 1월']);
+  await actor.click(screen.getByRole('button', { name: '이전 달' }));
+  await actor.click(screen.getByRole('button', { name: '이전 달' }));
   const november = screen.getByRole('heading', { name: '2026년 11월' }).closest('section');
+  expect(within(november).getAllByRole('article').map(article => within(article).getByText(/^감상 /).textContent))
+    .toEqual(['감상 4', '감상 2']);
   expect(within(november).getByText('2026. 11/1 00:00').getAttribute('datetime')).toBe('2026-10-31T15:00:00.000Z');
   expect(records.map(item => item.id)).toEqual([1, 2, 3, 4, 5, 6]);
 });

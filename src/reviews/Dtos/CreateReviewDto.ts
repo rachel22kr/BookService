@@ -4,7 +4,8 @@ export interface CreateReviewDto {
   bookId: number;
   page: number;
   content: string;
+  isPrivate?: boolean;
 }
 
-export const CreateReviewDtoSchema: Schema = { bookId: "int", page: "int", content: "string" };
+export const CreateReviewDtoSchema: Schema = { bookId: "int", page: "int", content: "string", isPrivate: "boolean?" };
 export const CreateReviewDtoDefaults: CreateReviewDto = { bookId: 0, page: 0, content: "" };

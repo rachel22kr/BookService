@@ -12,18 +12,18 @@ export function useReviewEditing({ api, notify, onChanged }) {
     setBusyId(review.id);
     try {
       await api.updateReview(review.id, { page, content: content.trim() });
-      setEditingId(null); onChanged(); notify('한줄평 수정됨');
+      setEditingId(null); onChanged(review.id); notify('한줄평 수정됨');
     } catch (e) { notify(e.message, true); }
     finally { setBusyId(null); }
   }
 
   async function remove(review) {
-    if (busyId !== null || !window.confirm('이 한줄평을 삭제할까요? 받은 좋아요·공감도 함께 사라져요.')) return;
+    if (busyId !== null) return;
     setBusyId(review.id);
     try {
       await api.deleteReview(review.id);
       if (editingId === review.id) setEditingId(null);
-      onChanged(); notify('한줄평 삭제됨');
+      onChanged(review.id); notify('한줄평 삭제됨');
     } catch (e) { notify(e.message, true); }
     finally { setBusyId(null); }
   }

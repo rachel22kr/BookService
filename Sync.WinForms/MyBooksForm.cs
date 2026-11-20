@@ -58,7 +58,7 @@ public partial class MyBooksForm : Form
 
         Label lblInfo = new Label
         {
-            Text = "책 검색 화면에서 최대 3권까지 책을 추가할 수 있습니다.",
+            Text = "책 검색 화면에서 내 책장에 책을 추가할 수 있습니다.",
             Font = new Font("맑은 고딕", 10, FontStyle.Regular),
             ForeColor = ColorTranslator.FromHtml("#666666"),
             Size = new Size(800, 30),

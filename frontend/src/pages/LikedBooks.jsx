@@ -3,7 +3,7 @@ import { Cover, Empty, Loading } from '../components/UI.jsx';
 import { useResource } from '../useResource.js';
 import BookLikeButton from '../components/BookLikeButton.jsx';
 
-// 읽고 싶은 책(좋아요한 책). 책장(읽기 전과 읽는 중 합계 최대 3권)과 별개 목록이라 서버가 준 inShelf로 책장 보유 여부를 함께 보여준다.
+// 읽고 싶은 책(좋아요한 책)은 책장과 별개인 목록이다. inShelf로 책장 보유 여부를 표시한다.
 export default function LikedBooks({ api, revision, refresh, notify, openBook }) {
   const likes = useResource(signal => api.likes(signal), [api, revision]);
   const [busy, setBusy] = useState(null);

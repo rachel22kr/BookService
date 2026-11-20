@@ -11,7 +11,7 @@ const { TasteController } = require('../dist/taste/Controllers/TasteController')
 const { TasteService } = require('../dist/taste/Services/TasteService');
 const { LibraryController } = require('../dist/books/Controllers/LibraryController');
 
-test('taste profiles limit groups and shares to saved genres while recommendations use reading activity', async () => {
+test('taste profiles limit groups and shares to saved genres', async () => {
   const preferences = [
     { userId: 1, genre: '소설' },
     { userId: 1, genre: '에세이' },
@@ -29,7 +29,6 @@ test('taste profiles limit groups and shares to saved genres while recommendatio
     async query(sql) {
       if (sql.includes('GROUP BY')) return { rows: activity };
       if (sql.includes('FROM "UserPreferredGenres"')) return { rows: preferences };
-      if (sql.includes('FROM "Books"')) return { rows: [{ id: 1, genre: '철학·심리' }] };
       return { rows: [] };
     },
   });
@@ -43,8 +42,32 @@ test('taste profiles limit groups and shares to saved genres while recommendatio
   assert.deepEqual(profile.group, { genre: '소설', memberCount: 1 });
   assert.deepEqual((await service.getProfile(3)).group, { genre: '철학·심리', memberCount: 2 });
 
-  const [recommended] = await service.getRecommendations(1, 10);
-  assert.equal(recommended.genre, '철학·심리');
+});
+
+test('recommendations rank selected genres by bookshelf and book likes, with an overall fallback', async () => {
+  const books = [
+    { bookId: 1, genre: '소설', shelfCount: 4, likeCount: 1 },
+    { bookId: 2, genre: '에세이', shelfCount: 0, likeCount: 7 },
+    { bookId: 3, genre: '철학·심리', shelfCount: 10, likeCount: 2 },
+    { bookId: 4, genre: '소설', shelfCount: 0, likeCount: 0 },
+  ];
+  const genres = new Map([[1, ['소설', '에세이']], [3, ['자연과학']]]);
+  const service = new TasteService({
+    async query(sql, [userId]) {
+      if (sql.includes('FROM "UserPreferredGenres"')) return { rows: (genres.get(userId) ?? []).map(genre => ({ genre })) };
+      assert.match(sql, /FROM "BookLikes"/);
+      return { rows: [...books] };
+    },
+  });
+
+  const personalized = await service.getRecommendations(1, 10);
+  assert.deepEqual(personalized.map(book => book.bookId), [2, 1, 4]);
+  assert.deepEqual(personalized[0].reasons, ["선호 장르 '에세이'", '독자 7명이 좋아요를 누른 책']);
+  for (const userId of [2, 3]) {
+    const fallback = await service.getRecommendations(userId, 2);
+    assert.deepEqual(fallback.map(book => book.bookId), [3, 2]);
+    assert.equal(fallback.some(book => book.reasons.some(reason => reason.startsWith('선호 장르'))), false);
+  }
 });
 
 test('v4 frontend methods match production public/taste controllers (service doubles)', async t => {

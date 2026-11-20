@@ -4,6 +4,7 @@ import { ExternalServiceError, errorMessage } from "../../Common/Http/Errors";
 import { isNullOrWhiteSpace } from "../../Common/Validators/InputValidator";
 import { BookQueryDto, BookQueryDtoDefaults, BookQueryDtoSchema } from "../Dtos/BookQueryDto";
 import { IBookService } from "../Services/IBookService";
+import { BOOK_GENRES } from "../Genre";
 
 // api/library
 export function LibraryController(bookService: IBookService): Router {
@@ -22,12 +23,18 @@ export function LibraryController(bookService: IBookService): Router {
 
   // 카카오 외부 검색 API (DB에 없는 책 찾을 때, 페이지 수 X)
   router.get("/search", action(async (req, res) => {
-    const { keyword } = bindQuery<{ keyword: string }>(req, { keyword: "string" }, { keyword: "" });
+    const { keyword, field, genre, sort } = bindQuery(req, { keyword: "string", field: "string?", genre: "string?", sort: "string?" },
+      { keyword: "", field: "title", genre: "", sort: "" });
     if (isNullOrWhiteSpace(keyword))
       return res.status(400).json({ message: "검색어를 입력해주세요." });
+    if (field !== "title" && field !== "author" && field !== "publisher")
+      return res.status(400).json({ message: "검색 기준은 제목, 저자, 출판사 중에서 선택해주세요." });
+    const genres = [...new Set(genre.split(",").map(value => value.trim()).filter(Boolean))];
+    if (genres.some(value => !BOOK_GENRES.includes(value)))
+      return res.status(400).json({ message: "선택할 수 없는 장르가 포함되어 있어요." });
 
     try {
-      const result = await bookService.searchKakao(keyword);
+      const result = await bookService.searchKakao(keyword.trim(), { field, genres, ...(sort === "latest" && { sort }) });
       return res.status(200).json(result);
     } catch (ex) {
       if (ex instanceof ExternalServiceError)

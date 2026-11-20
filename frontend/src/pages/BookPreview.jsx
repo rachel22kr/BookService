@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Cover, Empty, Loading, Heading } from '../components/UI.jsx';
 import AddShelfButton from '../components/AddShelfButton.jsx';
+import BookRating, { AverageBookRating, useBookRating } from '../components/BookRating.jsx';
 import { useResource } from '../useResource.js';
 
 // Reader's progress/review contract requires a real MyBookDto. Public search results never get fabricated progress.
@@ -21,20 +22,27 @@ function Preview({ book, reader, api, authenticated, revision, back, ...props })
     return match ? { ...match, title: match.title, bookId: match.id } : { title: book.bookTitle };
   }, [api, book.bookId, isbn, book.bookTitle]);
   const owned = added || shelf.data.find(item => book.bookId ? item.bookId === book.bookId : isbn && item.isbn13?.trim() === isbn);
-  if (owned) return reader(owned);
   const info = details.loading || details.error ? book : details.data;
   const title = info.title || book.title || book.bookTitle || '책 정보';
   const pages = info.totalPages > 0 ? info.totalPages : book.totalPages;
   const genre = info.genre || book.genre;
   const detailIsbn = info.isbn13?.trim() || isbn;
+  const ratingBookId = info.bookId || book.bookId;
+  const rating = useBookRating(api, owned ? null : ratingBookId, owned ? null : detailIsbn);
+  if (owned) return reader(owned);
   return <section className="book-preview">
     <button className="back-button" onClick={back}>← 이전 화면으로</button>
     <Heading title={title} />
+    <div className="reader-author">{info.author || book.author || '정보 없음'}</div>
+    <div className="reader-average-rating"><AverageBookRating rating={rating.averageRating} /></div>
     <div className="preview-information">
-      <Cover className="reader-cover" src={info.cover || book.cover} title={title} />
+      <div className="reader-cover-stack">
+        <Cover className="reader-cover" src={info.cover || book.cover} title={title} />
+        <BookRating api={api} bookId={authenticated ? ratingBookId : undefined} rating={rating}
+          notify={props.notify} refresh={props.refresh} />
+      </div>
       <div>
         <dl className="preview-metadata">
-          <div><dt>저자</dt><dd>{info.author || book.author || '정보 없음'}</dd></div>
           <div><dt>출판사</dt><dd>{info.publisher || book.publisher || '정보 없음'}</dd></div>
           <div><dt>전체 페이지</dt><dd>{pages > 0 ? `${pages}쪽` : '정보 없음'}</dd></div>
           {genre && <div><dt>장르</dt><dd>{genre}</dd></div>}

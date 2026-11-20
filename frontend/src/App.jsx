@@ -11,6 +11,11 @@ import Profile from './pages/Profile.jsx';
 
 const privatePages = { shelf: '내 책장', myreviews: '감상 기록', profile: '마이페이지' };
 const pages = ['home', 'search', 'auth', ...Object.keys(privatePages)];
+function Brand({ onClick }) {
+  return <button type="button" className="brand" onClick={onClick} aria-label="BookMarked 홈">
+    <span className="brand-mark" aria-hidden="true" />Book<span>Marked</span>
+  </button>;
+}
 function savedNavigation() {
   try { return JSON.parse(sessionStorage.getItem('bookmarked.navigation') || 'null'); } catch { return null; }
 }
@@ -106,9 +111,9 @@ export default function App() {
     screenCache.current.shelf.tab = tab;
     navigate('shelf');
   };
-  const shared = { api, revision, refresh: forSession(() => setRevision(value => value + 1)), notify: forSession(notify), authenticated: !!session, requireLogin, openBook };
+  const shared = { api, revision, refresh: forSession(() => setRevision(value => value + 1)), notify: forSession(notify), authenticated: !!session, userId: session?.user.id, requireLogin, openBook };
   const privateTitle = privatePages[page];
-  return <><div className="app show v4"><header className="app-header"><button className="brand" onClick={() => navigate('home')} aria-label="BookMarked 홈"><span className="brand-mark" aria-hidden="true" />Book<span>Marked</span></button>
+  return <><div className="app show v4"><header className="app-header"><Brand onClick={() => navigate('home')} />
     <nav className="nav" aria-label="메인 메뉴">{[['home', '홈'], ['search', '책 검색'], ['shelf', '내 책장'], ['myreviews', '감상 기록']].map(([key, label]) =>
       <button key={key} className={`nav-item ${page === key ? 'active' : ''}`} aria-current={page === key ? 'page' : undefined} onClick={() => navigate(key)}>{label}</button>)}</nav>
     <div className="account">{session ? <><span className="avatar" aria-hidden="true">{session.user.name.slice(0, 1)}</span><span className="account-name" title={session.user.email}>{session.user.name} 님</span><button className="account-profile" aria-current={page === 'profile' ? 'page' : undefined} onClick={() => navigate('profile')}>마이페이지</button><button className="logout" onClick={() => changeSession(null)}>로그아웃</button></> : <a href="#auth" onClick={event => { event.preventDefault(); requireLogin(); }}>로그인 / 회원가입</a>}</div></header>
@@ -122,7 +127,7 @@ export default function App() {
         {page === 'profile' && <Profile {...shared} user={session.user} openShelfTab={openShelfTab}
           showReviews={() => navigate('myreviews')} />}
       </>}
-    </main><footer className="site-footer"><strong>BookMarked</strong><span>책을 찾고, 읽고, 기록하는 곳</span></footer></div>
+    </main><footer className="site-footer"><Brand onClick={() => navigate('home')} /><span>책을 찾고, 읽고, 기록하는 곳</span></footer></div>
     {message && <div className={`toast show ${message.error ? 'error' : ''}`} role={message.error ? 'alert' : 'status'}>{message.text}</div>}
   </>;
 }

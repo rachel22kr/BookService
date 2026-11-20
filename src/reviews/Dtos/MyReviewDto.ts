@@ -8,5 +8,6 @@ export interface MyReviewDto {
   content: string;
   createdAt: Date;
   likeCount: number;
+  isPrivate: boolean;
   empathyCount: number;
 }

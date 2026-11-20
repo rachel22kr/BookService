@@ -30,6 +30,9 @@ export interface RecommendationDto {
   genre: string | null;
   score: number;        // 0~1
   reasons: string[];    // 화면에 보여줄 추천 이유
+  shelfCount: number;
+  reactionCount: number;
+  averageRating: number | null;
 }
 
 export const MAX_PREFERRED_GENRES = 5;

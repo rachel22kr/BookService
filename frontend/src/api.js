@@ -62,9 +62,19 @@ export function createApi(token, onExpired, isCurrent = () => true) {
     genres: (signal) => request('/api/taste/genres', { signal }),
     saveGenres: (genres) => request('/api/taste/me/genres', { method: 'PUT', body: { genres } }),
     recommendations: (signal) => request('/api/taste/recommendations', { signal }),
+    ratingsByIsbn: (isbns, signal) => request(`/api/ratings?isbn=${encodeURIComponent(isbns.join(','))}`, { signal }),
+    bookRating: (id, signal) => request(`/api/ratings/${id}`, { signal }),
+    saveBookRating: (id, halfStars) => request(`/api/ratings/${id}`, { method: 'PUT', body: { halfStars } }),
+    removeBookRating: (id) => request(`/api/ratings/${id}`, { method: 'DELETE' }),
     lookup: (isbn, signal) => request(`/api/library/lookup?isbn=${encodeURIComponent(isbn)}`, { signal }),
     catalog: (keyword, signal) => request(`/api/library?searchKeyword=${encodeURIComponent(keyword)}`, { signal }),
-    search: (keyword, signal) => request(`/api/library/search?keyword=${encodeURIComponent(keyword)}`, { signal }),
+    search: (keyword, signal, { field = 'title', genres = [], sort = 'accuracy' } = {}) => {
+      const query = [`keyword=${encodeURIComponent(keyword)}`];
+      if (field !== 'title') query.push(`field=${encodeURIComponent(field)}`);
+      if (sort === 'latest') query.push('sort=latest');
+      if (genres.length) query.push(`genre=${encodeURIComponent(genres.join(','))}`);
+      return request(`/api/library/search?${query.join('&')}`, { signal });
+    },
     add: (isbn13) => request('/api/mybooks', { method: 'POST', body: { isbn13 } }),
     registerBook: (body) => request('/api/library/books', { method: 'POST', body }),
     remove: (id) => request(`/api/mybooks/${id}`, { method: 'DELETE' }),
@@ -75,11 +85,15 @@ export function createApi(token, onExpired, isCurrent = () => true) {
     setCompletion: (id, completed) => request(`/api/mybooks/${id}/completion`, { method: 'PUT', body: { completed } }),
     setReadingStatus: (id, status) => request(`/api/mybooks/${id}/status`, { method: 'PUT', body: { status } }),
     nearby: (book, signal) => request(`/api/review/near?bookId=${book.bookId}&currentPage=${book.currentPage}&take=5`, { signal }),
+    readingReviews: (book, signal) => request(`/api/review/timeline?bookId=${book.bookId}&currentPage=${book.currentPage}`, { signal }),
     spoilerPreviews: (bookId, signal) => request(`/api/review/spoilers?bookId=${bookId}`, { signal }),
     revealReview: (id, signal) => request(`/api/review/${id}/reveal`, { method: 'POST', body: { confirmed: true }, signal }),
     review: (body) => request('/api/review', { method: 'POST', body }),
     updateReview: (id, body) => request(`/api/review/${id}`, { method: 'PATCH', body }),
     deleteReview: (id) => request(`/api/review/${id}`, { method: 'DELETE' }),
+    reviewComments: (id, revealed, signal) => request(`/api/review/${id}/comments${revealed ? '?reveal=true' : ''}`, { signal }),
+    addReviewComment: (id, content, revealed) => request(`/api/review/${id}/comments${revealed ? '?reveal=true' : ''}`, { method: 'POST', body: { content } }),
+    deleteReviewComment: (id, commentId) => request(`/api/review/${id}/comments/${commentId}`, { method: 'DELETE' }),
     setReviewReaction: (id, type, selected) => request(`/api/review/${id}/reactions/${type}`, { method: selected ? 'PUT' : 'DELETE' }),
     mine: (signal) => request('/api/review/mine', { signal }),
   };

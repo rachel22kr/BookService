@@ -251,7 +251,7 @@ export const swaggerDocument = {
       ReviewDto: {
         type: "object",
         properties: {
-          id: int, bookId: int, writerId: int, page: int, content: str, createdAt: date,
+          id: int, bookId: int, writerId: int, writerName: str, page: int, content: str, createdAt: date,
           likeCount: int, empathyCount: int, myReactions: { type: "array", items: str },
         },
       },

@@ -27,7 +27,7 @@ describe('bookshelf progress and supported actions', () => {
 
   it.each([0, null, undefined, -1, NaN, Infinity])('shows unavailable progress for total pages %s', async totalPages => {
     const { view } = setup([{ ...book, totalPages }]);
-    await screen.findByText('진행률 계산 불가 · 전체 페이지 정보 없음');
+    await screen.findByText('전체 페이지 정보 없음');
     expect(screen.getByText('25 / ? p')).toBeTruthy();
     expect(screen.queryByRole('progressbar')).toBeNull();
     expect(view.container.innerHTML).not.toMatch(/NaN|Infinity/);

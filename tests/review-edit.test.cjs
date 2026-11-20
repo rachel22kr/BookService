@@ -42,6 +42,16 @@ test('작성자는 내용과 페이지를 고칠 수 있고, 내용은 앞뒤 �
   assert.ok(db.writes[0].sql.includes('"WriterId" = $4'));   // 다른 사람 행은 절대 바뀌지 않게 조건에도 작성자 포함
 });
 
+test('blocks new private reviews and visibility changes without altering existing private reviews', async () => {
+  const db = fakeDb({ review: { id: 5, writerId: 1, bookId: 7, page: 20, isPrivate: true } });
+  const service = new ReviewService(db);
+  await assert.rejects(service.createReview(1, { bookId: 7, page: 20, content: '기록', isPrivate: true }), /나만 보는 메모/);
+  await assert.rejects(service.updateReview(1, 5, { page: 20, content: '기존 기록', isPrivate: false }), /공개 범위/);
+  assert.equal(db.writes.length, 0);
+  await service.updateReview(1, 5, { page: 20, content: '고친 기존 기록' });
+  assert.doesNotMatch(db.writes[0].sql.split('WHERE')[0], /"IsPrivate"/);
+});
+
 test('남이 쓴 한줄평은 수정·삭제할 수 없음 (403), DB는 그대로', async () => {
   const db = fakeDb();
   const service = new ReviewService(db);
