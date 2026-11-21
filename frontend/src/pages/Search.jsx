@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Cover, Empty, Loading, Heading } from '../components/UI.jsx';
+import GenreResetButton from '../components/GenreResetButton.jsx';
 import { useResource } from '../useResource.js';
 import ManualBookForm, { BOOK_GENRES } from '../components/ManualBookForm.jsx';
 import { addShelfBook } from '../components/AddShelfButton.jsx';
 import BookLikeButton from '../components/BookLikeButton.jsx';
 import { AverageBookRating, compareRatings } from '../components/BookRating.jsx';
-import { Recommendations } from './Home.jsx';
+import { Recommendations, RECOMMENDATION_LOGIN_MESSAGE } from './Home.jsx';
 import ScrollThumb from '../components/ScrollThumb.jsx';
 import OptionMenu from '../components/OptionMenu.jsx';
 
@@ -252,11 +253,7 @@ export default function Search({ api, revision, notify, refresh, authenticated =
           </div>
           <div className="search-genre-actions">
             <button className="btn-secondary btn-sm" type="button" onClick={() => setDraftGenres([...BOOK_GENRES])}>전체 선택</button>
-            <button className="search-genre-reset" type="button" aria-label="장르 선택 초기화" title="장르 선택 초기화" onClick={() => setDraftGenres([])}>
-              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M4 11a8 8 0 1 1 2 6M4 5v6h6" />
-              </svg>
-            </button>
+            <GenreResetButton label="장르 선택 초기화" onClick={() => setDraftGenres([])} />
             <button className="btn-primary btn-sm" type="submit">적용</button>
           </div>
         </form>
@@ -297,7 +294,7 @@ export default function Search({ api, revision, notify, refresh, authenticated =
       {authenticated
         ? <Recommendations api={api} revision={revision} notify={notify} refresh={refresh} authenticated={authenticated}
             requireLogin={requireLogin} openBook={openBook} shelf={shelf} showProfile={false} />
-        : <Empty><button type="button" className="text-link" onClick={requireLogin}>로그인하고 추천 도서 보기</button></Empty>}
+        : <Empty>{RECOMMENDATION_LOGIN_MESSAGE}</Empty>}
     </section>
   </section>;
 }

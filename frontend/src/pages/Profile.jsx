@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Empty, Loading } from '../components/UI.jsx';
+import GenreResetButton from '../components/GenreResetButton.jsx';
 import { useResource } from '../useResource.js';
 
 const MAX_GENRES = 5;
@@ -86,8 +87,8 @@ function GenrePreferences({ api, initialProfile, genres, notify, refresh }) {
         <button type="submit" className="btn-primary" disabled={saving || !changed}>
           {saving ? '저장 중…' : '선호 장르 저장'}
         </button>
-        {saved.length > 0 && <button type="button" className="btn-secondary" disabled={saving}
-          onClick={() => saveGenres([])}>선호 장르 모두 해제</button>}
+        {saved.length > 0 && <GenreResetButton label="선호 장르 모두 해제" disabled={saving}
+          onClick={() => saveGenres([])} />}
       </div>}
     </form>
   </>;

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App.jsx';
+import { startGoogleLogin } from './oauth.js';
 
 const user = { id: 1, name: '독자', email: 'reader@example.invalid' };
 const book = { bookId: 12, title: '테스트 도서', author: '작가', cover: '', currentPage: 10, totalPages: 100 };
@@ -30,9 +31,7 @@ beforeEach(() => {
     calls.push({ path, options, body });
     const method = options.method || 'GET';
     const reply = (data, status = 200) => new Response(data === null ? null : JSON.stringify(data), { status });
-    if (path === '/api/auth/login' || path === '/api/auth/register') return reply({ accessToken: 'test-token', user });
-    if (path === '/api/auth/email/send-code') return reply({ message: '인증코드를 발송했습니다.', expiresInSeconds: 300 });
-    if (path === '/api/auth/email/verify') return reply({ message: '이메일 인증이 완료되었습니다.' });
+    if (path === '/api/auth/oauth/exchange') return reply({ accessToken: 'test-token', user });
     if (path === '/api/mybooks' && method === 'GET') return failShelf ? reply(null, 401) : reply(shelf);
     if (path === '/api/likes' && method === 'GET') return reply([]);
     if (path.startsWith('/api/library/search')) {
@@ -96,45 +95,28 @@ describe('React migration', () => {
     await screen.findByText(book.title);
     failShelf = true;
     await actor.click(screen.getByRole('button', { name: '책 검색' }));
-    await screen.findByLabelText('이메일');
+    await screen.findByRole('button', { name: 'Google로 로그인' });
     expect(localStorage.getItem('token')).toBeNull();
     expect(screen.getByText('로그인이 만료되었습니다. 다시 로그인해주세요.')).toBeTruthy();
   });
 
-  it('validates signup, stores the existing auth contract, restores login, and logs out', async () => {
-    window.history.replaceState(null, '', '/#auth');
+  it('stores the Google session, restores the requested page, and logs out', async () => {
     sessionStorage.setItem('bookmarked.returnTo', 'shelf');
+    const start = new URL(startGoogleLogin(), window.location.origin);
+    const callback = new URLSearchParams({ code: 'fixture-code', state: start.searchParams.get('state') });
+    window.history.replaceState(null, '', '/?' + callback);
     const actor = userEvent.setup();
     const view = render(<App />);
-    await actor.click(screen.getByRole('button', { name: '회원가입' }));
-    await actor.type(screen.getByLabelText('이름'), '독자');
-    await actor.type(screen.getByLabelText('이메일'), user.email);
-    await actor.type(screen.getByLabelText('비밀번호', { exact: true }), 'password');
-    await actor.type(screen.getByLabelText('비밀번호 확인'), 'other');
-    await actor.click(screen.getByRole('button', { name: '가입하기' }));
-    expect(screen.getByRole('alert').textContent).toContain('일치하지');
-    expect(calls).toHaveLength(0);
-    await actor.clear(screen.getByLabelText('비밀번호 확인'));
-    await actor.type(screen.getByLabelText('비밀번호 확인'), 'password');
-    await actor.click(screen.getByRole('button', { name: '가입하기' }));
-    expect(screen.getByRole('alert').textContent).toContain('이메일 인증');
-    expect(calls).toHaveLength(0);
-    await actor.click(screen.getByRole('button', { name: '인증코드 발송' }));
-    await actor.type(await screen.findByLabelText('인증코드'), '123456');
-    await actor.click(screen.getByRole('button', { name: '인증코드 확인' }));
-    await screen.findByText('이메일 인증이 완료되었습니다.');
-    await actor.click(screen.getByRole('button', { name: '가입하기' }));
     await screen.findByText(book.title);
     expect(localStorage.getItem('token')).toBe('test-token');
-    expect(calls.find(call => call.path === '/api/auth/email/send-code').body).toEqual({ email: user.email });
-    expect(calls.find(call => call.path === '/api/auth/email/verify').body).toEqual({ email: user.email, code: '123456' });
-    expect(calls.find(call => call.path === '/api/auth/register').body).toEqual({ name: '독자', email: user.email, password: 'password', passwordConfirm: 'password' });
+    expect(calls.find(call => call.path === '/api/auth/oauth/exchange').body).toEqual({ code: 'fixture-code' });
+    expect(window.location.search).toBe('');
     view.unmount(); render(<App />);
     await screen.findByText(book.title);
     expect(calls.find(call => call.path === '/api/mybooks').options.headers.Authorization).toBe('Bearer test-token');
     await actor.click(screen.getByRole('button', { name: /로그아웃/ }));
     expect(localStorage.getItem('token')).toBeNull();
-    expect(screen.getByLabelText('이메일')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Google로 로그인' })).toBeTruthy();
   });
 
   it('searches with Enter, adds a book, opens the shelf, and confirms removal', async () => {
@@ -283,9 +265,9 @@ describe('React migration', () => {
     window.history.replaceState(null, '', '/#auth');
     localStorage.setItem('user', '{invalid'); localStorage.setItem('token', 'old');
     const view = render(<App />);
-    expect(screen.getByLabelText('이메일')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Google로 로그인' })).toBeTruthy();
     view.unmount(); session(); failShelf = true; window.history.replaceState(null, '', '/#shelf'); render(<App />);
-    await screen.findByLabelText('이메일');
+    await screen.findByRole('button', { name: 'Google로 로그인' });
     expect(localStorage.getItem('token')).toBeNull();
     expect(screen.getByText('로그인이 만료되었습니다. 다시 로그인해주세요.')).toBeTruthy();
   });

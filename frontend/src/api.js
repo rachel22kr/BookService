@@ -52,10 +52,6 @@ export function createApi(token, onExpired, isCurrent = () => true) {
     return data;
   }
   return {
-    login: (body) => request('/api/auth/login', { method: 'POST', body }),
-    register: (body) => request('/api/auth/register', { method: 'POST', body }),
-    sendCode: (email) => request('/api/auth/email/send-code', { method: 'POST', body: { email } }),
-    verifyEmail: (email, code) => request('/api/auth/email/verify', { method: 'POST', body: { email, code } }),
     exchangeOAuth: (code) => request('/api/auth/oauth/exchange', { method: 'POST', body: { code } }),
     shelf: (signal) => request('/api/mybooks', { signal }),
     taste: (signal) => request('/api/taste/me', { signal }),

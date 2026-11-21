@@ -1,8 +1,9 @@
 import React from 'react';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import App from './App.jsx';
+import { startGoogleLogin } from './oauth.js';
 
 const first = { token: 'token-A', user: { id: 1, name: 'Reader A', email: 'a@example.invalid' } };
 const second = { token: 'token-B', user: { id: 2, name: 'Reader B', email: 'b@example.invalid' } };
@@ -21,7 +22,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (path, options = {}) => {
     const method = options.method || 'GET';
     calls.push({ path, method });
-    if (path === '/api/auth/login') {
+    if (path === '/api/auth/oauth/exchange') {
       loggedIn = true;
       return reply({ accessToken: nextSession.token, user: nextSession.user });
     }
@@ -62,9 +63,11 @@ async function beginMutation(actor, kind = 'add') {
 
 async function loginAgain(actor) {
   await actor.click(screen.getByRole('button', { name: '로그아웃' }));
-  await actor.type(screen.getByLabelText('이메일'), nextSession.user.email);
-  await actor.type(screen.getByLabelText('비밀번호'), 'test-password');
-  await actor.click(within(screen.getByLabelText('이메일').closest('form')).getByRole('button', { name: '로그인', exact: true }));
+  await actor.click(screen.getByRole('button', { name: '홈', exact: true }));
+  const start = new URL(startGoogleLogin(), window.location.origin);
+  const callback = new URLSearchParams({ code: 'fixture-code', state: start.searchParams.get('state') });
+  window.history.replaceState(null, '', '/?' + callback);
+  act(() => window.dispatchEvent(new PopStateEvent('popstate')));
   await screen.findByText('30 / 100 p');
 }
 
@@ -94,7 +97,7 @@ it('still logs out on a 401 belonging to the current session', async () => {
   const actor = userEvent.setup(); render(<App />);
   await beginMutation(actor);
   await act(async () => { release(reply(null, 401)); });
-  await screen.findByLabelText('이메일');
+  await screen.findByRole('button', { name: 'Google로 로그인' });
   expect(localStorage.getItem('token')).toBeNull();
   expect(screen.getByText('로그인이 만료되었습니다. 다시 로그인해주세요.')).toBeTruthy();
 });

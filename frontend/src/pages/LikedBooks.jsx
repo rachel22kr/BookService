@@ -14,24 +14,30 @@ export default function LikedBooks({ api, revision, refresh, notify, openBook })
     catch (e) { notify(e?.message || '요청을 처리하지 못했어요.', true); }
     finally { setBusy(null); }
   }
-  return <section className="liked-section" aria-labelledby="liked-title">
-    <h2 className="shelf-section-title" id="liked-title">읽고 싶은 책</h2>
-    <div className="shelf-grid">{likes.loading ? <Loading /> : likes.error ? <Empty error onRetry={likes.retry}>{likes.error}</Empty> : !likes.data.length ?
+  return <section className="shelf-grid" aria-label="읽고 싶은 책 목록">
+    {likes.loading ? <Loading /> : likes.error ? <Empty error onRetry={likes.retry}>{likes.error}</Empty> : !likes.data.length ?
       <Empty>책 검색에서 ♡를 눌러 읽고 싶은 책을 모아보세요.</Empty> : likes.data.map(book => {
         const inShelf = book.inShelf === true;
         return (
         <article key={book.bookId} className="book-card liked-card">
-          <Cover className="book-cover" src={book.cover} title={book.title} />
-          <div className="book-info"><button className="book-title title-link" onClick={() => openBook?.(book)}>{book.title}</button><div className="book-author">{book.author}</div>
-            <div className="book-pub">{book.publisher}</div>
-            <div className="book-actions liked-actions">
-              {openBook && <button className="btn-secondary btn-sm" onClick={() => openBook(book)}>상세 보기</button>}
-              <button className={`btn-secondary btn-sm${inShelf ? ' book-registered' : ''}`}
-                disabled={busy !== null || inShelf || !book.isbn13}
-                onClick={() => run(book.bookId, () => api.add(book.isbn13), '책장에 추가됨')}>
-                {inShelf ? '✓ 내 책장에 있음' : '+ 책장에 담기'}</button>
-              <BookLikeButton title={book.title} pressed disabled={busy !== null}
-                onClick={() => run(book.bookId, () => api.unlike(book.bookId), '좋아요를 취소했어요')} />
-            </div></div></article>);
-      })}</div></section>;
+          <button type="button" className="book-open liked-book-open" aria-label={book.title}
+            onClick={() => openBook?.(book)}>
+            <Cover className="book-cover" src={book.cover} title={book.title} />
+            <span className="book-info">
+              <span className="book-title">{book.title}</span>
+              <span className="book-author book-byline">{[book.author, book.publisher].filter(Boolean).join(' | ')}</span>
+            </span>
+          </button>
+          <div className="book-actions liked-actions">
+            <button type="button" className={`btn-secondary btn-sm${inShelf ? ' book-registered' : ''}`}
+              disabled={busy !== null || inShelf || !book.isbn13}
+              onClick={() => run(book.bookId, () => api.add(book.isbn13), '책장에 추가됨')}>
+              {inShelf ? '✓ 내 책장에 있음' : '+ 책장에 담기'}
+            </button>
+            <BookLikeButton title={book.title} pressed disabled={busy !== null}
+              onClick={() => run(book.bookId, () => api.unlike(book.bookId), '좋아요를 취소했어요')} />
+          </div>
+        </article>);
+      })}
+  </section>;
 }

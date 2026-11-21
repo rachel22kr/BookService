@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Cover, Empty, Loading, Heading } from '../components/UI.jsx';
+import { Cover, Empty, Loading } from '../components/UI.jsx';
 import { useResource } from '../useResource.js';
 import { progressOf, statusOf, READING_STATUS_LABELS } from '../readingProgress.js';
 import LikedBooks from './LikedBooks.jsx';
 import RemoveConfirmation from '../components/RemoveConfirmation.jsx';
+import HelpHeading from '../components/HelpHeading.jsx';
 
 export default function Shelf({ api, revision, refresh, notify, openBook, searchBooks, cache }) {
   const { data: books, loading, error, retry } = useResource(signal => api.shelf(signal), [api, revision]);
@@ -20,13 +21,18 @@ export default function Shelf({ api, revision, refresh, notify, openBook, search
     catch (e) { notify(e.message, true); }
     finally { setRemoving(null); }
   }
-  return <section className="shelf-page"><Heading title="내 책장">읽고 있는 책과 다음에 읽을 책을 모아보세요.</Heading>
+  return <section className="shelf-page">
+    <HelpHeading heading={<h1 className="page-title">내 책장</h1>} label="내 책장 안내">
+      <p>책 검색에서 책을 담고, 책을 열어 읽은 쪽수를 저장할 수 있어요.</p>
+      <p><strong>전체</strong>에서는 책장에 담은 모든 책을, <strong>읽기 전·읽는 중·완독</strong>에서는 상태별로 책을 볼 수 있어요.</p>
+      <p><strong>읽고 싶은 책</strong>은 좋아요로 모은 목록이에요. 독서 상태 및 전체 책장 권수와 별도로 관리해요.</p>
+    </HelpHeading>
+    <div className="page-desc">읽고 있는 책과 다음에 읽을 책을 모아보세요.</div>
     <div className="shelf-toolbar">
       {searchBooks && <button type="button" className="btn-primary btn-sm" onClick={searchBooks}>+ 책 추가</button>}
     </div>
-    <h2 className="shelf-section-title">전체 책장</h2>
     <div className="shelf-tabs" role="tablist" aria-label="독서 상태">{[['all', '전체'], ...Object.entries(READING_STATUS_LABELS), ['liked', '읽고 싶은 책']].map(([key, label]) => <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>{label} <span>{key === 'liked' ? likes.loading || likes.error ? '—' : likes.data.length : loading || error ? '—' : key === 'all' ? books.length : books.filter(book => statusOf(book) === key).length}</span></button>)}</div>
-    {tab === 'liked' ? <><p className="shelf-note">좋아요로 모은 목록이에요. 독서 상태 및 전체 책장 권수와 별도로 관리해요.</p><LikedBooks api={api} revision={revision} refresh={refresh} notify={notify} openBook={openBook} /></> : <div className="shelf-grid">{loading ? <Loading /> : error ? <Empty error onRetry={retry}>{error}</Empty> : !books.length ?
+    {tab === 'liked' ? <LikedBooks api={api} revision={revision} refresh={refresh} notify={notify} openBook={openBook} /> : <div className="shelf-grid">{loading ? <Loading /> : error ? <Empty error onRetry={retry}>{error}</Empty> : !books.length ?
       <Empty>아직 등록한 책이 없어요. 책 검색에서 추가해보세요.</Empty> : !shown.length ? <Empty>이 상태에 해당하는 책이 없어요.</Empty> : shown.map(book => {
         const { current, total, percent } = progressOf(book);
         const status = statusOf(book);

@@ -9,7 +9,7 @@ const liked = { bookId: 5, title: '읽고 싶은 도서', author: '작가', publ
 function setup(overrides = {}) {
   const api = { likes: vi.fn().mockResolvedValue([liked]),
     add: vi.fn().mockResolvedValue({ ...liked, currentPage: 0 }), unlike: vi.fn().mockResolvedValue(null), ...overrides };
-  const props = { api, revision: 0, refresh: vi.fn(), notify: vi.fn() };
+  const props = { api, revision: 0, refresh: vi.fn(), notify: vi.fn(), openBook: vi.fn() };
   render(<LikedBooks {...props} />);
   return { ...props, actor: userEvent.setup() };
 }
@@ -20,10 +20,21 @@ describe('liked books (읽고 싶은 책)', () => {
     expect((await screen.findByText(/♡를 눌러 읽고 싶은 책을 모아보세요/))).toBeTruthy();
   });
 
+  it('opens details from the book row by pointer and keyboard', async () => {
+    const { actor, openBook } = setup();
+    await actor.click(await screen.findByText(liked.author + " | " + liked.publisher));
+    expect(openBook).toHaveBeenCalledExactlyOnceWith(liked);
+    expect(screen.queryByRole('button', { name: '상세 보기' })).toBeNull();
+    screen.getByRole('button', { name: liked.title }).focus();
+    await actor.keyboard('{Enter}');
+    expect(openBook).toHaveBeenCalledTimes(2);
+  });
+
   it('adds a liked book to the shelf and refreshes', async () => {
-    const { actor, api, refresh, notify } = setup();
+    const { actor, api, refresh, notify, openBook } = setup();
     await actor.click(await screen.findByRole('button', { name: '+ 책장에 담기' }));
     expect(api.add).toHaveBeenCalledExactlyOnceWith(liked.isbn13);
+    expect(openBook).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith('책장에 추가됨');
     expect(refresh).toHaveBeenCalledTimes(1);
   });
@@ -34,13 +45,14 @@ describe('liked books (읽고 싶은 책)', () => {
   });
 
   it('unlikes a book and shows server errors without refreshing', async () => {
-    const { actor, api, refresh, notify } = setup({ unlike: vi.fn().mockRejectedValueOnce(new Error('취소 실패')).mockResolvedValueOnce(null) });
+    const { actor, api, refresh, notify, openBook } = setup({ unlike: vi.fn().mockRejectedValueOnce(new Error('취소 실패')).mockResolvedValueOnce(null) });
     const heart = await screen.findByRole('button', { name: `${liked.title} 좋아요 취소` });
     await actor.click(heart);
     expect(notify).toHaveBeenCalledWith('취소 실패', true);
     expect(refresh).not.toHaveBeenCalled();
     await actor.click(heart);
     expect(api.unlike).toHaveBeenCalledTimes(2);
+    expect(openBook).not.toHaveBeenCalled();
     expect(api.unlike).toHaveBeenLastCalledWith(5);
     expect(refresh).toHaveBeenCalledTimes(1);
   });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createApi, readSession, saveSession } from './api.js';
 import Auth from './pages/Auth.jsx';
+import BrandWordmark from './components/BrandWordmark.jsx';
 import Shelf from './pages/Shelf.jsx';
 import Search from './pages/Search.jsx';
 import Reader from './pages/Reader.jsx';
@@ -13,7 +14,7 @@ const privatePages = { shelf: '내 책장', myreviews: '감상 기록', profile:
 const pages = ['home', 'search', 'auth', ...Object.keys(privatePages)];
 function Brand({ onClick }) {
   return <button type="button" className="brand" onClick={onClick} aria-label="BookMarked 홈">
-    <span className="brand-mark" aria-hidden="true" />Book<span>Marked</span>
+    <BrandWordmark />
   </button>;
 }
 function savedNavigation() {
@@ -116,10 +117,10 @@ export default function App() {
   return <><div className="app show v4"><header className="app-header"><Brand onClick={() => navigate('home')} />
     <nav className="nav" aria-label="메인 메뉴">{[['home', '홈'], ['search', '책 검색'], ['shelf', '내 책장'], ['myreviews', '감상 기록']].map(([key, label]) =>
       <button key={key} className={`nav-item ${page === key ? 'active' : ''}`} aria-current={page === key ? 'page' : undefined} onClick={() => navigate(key)}>{label}</button>)}</nav>
-    <div className="account">{session ? <><span className="avatar" aria-hidden="true">{session.user.name.slice(0, 1)}</span><span className="account-name" title={session.user.email}>{session.user.name} 님</span><button className="account-profile" aria-current={page === 'profile' ? 'page' : undefined} onClick={() => navigate('profile')}>마이페이지</button><button className="logout" onClick={() => changeSession(null)}>로그아웃</button></> : <a href="#auth" onClick={event => { event.preventDefault(); requireLogin(); }}>로그인 / 회원가입</a>}</div></header>
+    <div className="account">{session ? <><span className="avatar" aria-hidden="true">{session.user.name.slice(0, 1)}</span><span className="account-name" title={session.user.email}>{session.user.name} 님</span><button className="account-profile" aria-current={page === 'profile' ? 'page' : undefined} onClick={() => navigate('profile')}>마이페이지</button><button className="logout" onClick={() => changeSession(null)}>로그아웃</button></> : <a href="#auth" onClick={event => { event.preventDefault(); requireLogin(); }}>로그인</a>}</div></header>
     <main className="main" key={session ? `${session.user.id}-${version}` : 'guest'}>
       {page === 'auth' ? <Auth api={api} onLogin={changeSession} /> : privateTitle && !session ? <div className="login-prompt"><h1>{privateTitle}</h1><p>로그인하고 나만의 독서를 이어가세요.</p><button className="btn-primary" onClick={requireLogin}>로그인</button></div> : <>
-        {page === 'home' && <Home {...shared} searchBooks={() => navigate('search')} showShelf={() => navigate('shelf')} />}
+        {page === 'home' && <Home {...shared} searchBooks={() => navigate('search')} showShelf={() => navigate('shelf')} openShelfTab={openShelfTab} />}
         {page === 'shelf' && <Shelf {...shared} cache={screenCache.current.shelf} searchBooks={() => navigate('search')} />}
         {page === 'search' && <Search {...shared} cache={searchCache.current} />}
         {page === 'reader' && book && <BookPreview {...shared} book={book} back={() => navigate(origin.current)} reader={owned => <Reader key={owned.bookId} {...shared} book={owned} userId={session?.user.id} setBook={forSession(setBook)} backLabel={{ search: '← 검색 결과로', home: '← 홈으로', myreviews: '← 감상 기록으로' }[origin.current]} back={() => navigate(origin.current)} />} />}

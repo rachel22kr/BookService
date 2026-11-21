@@ -14,6 +14,24 @@ function setup(books = [book], overrides = {}) {
 }
 
 describe('bookshelf progress and supported actions', () => {
+  it('shows the shelf and wishlist guide beside the page title', async () => {
+    const api = { shelf: vi.fn().mockResolvedValue([book]), likes: vi.fn().mockResolvedValue([]) };
+    const { actor } = setup([book], { api });
+    const message = /좋아요로 모은 목록이에요/;
+    const help = screen.getByRole('button', { name: '내 책장 안내' });
+    expect(screen.getByRole('heading', { name: '내 책장' }).nextElementSibling).toBe(help);
+    expect(screen.getByText('읽고 있는 책과 다음에 읽을 책을 모아보세요.')).toBeTruthy();
+    expect(screen.queryByText(message)).toBeNull();
+    await actor.click(help);
+    expect(help.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText(message)).toBeTruthy();
+    await actor.keyboard('{Escape}');
+    expect(help.getAttribute('aria-expanded')).toBe('false');
+    await actor.click(await screen.findByRole('tab', { name: '읽고 싶은 책 0' }));
+    expect(screen.queryByRole('heading', { level: 2 })).toBeNull();
+    expect(screen.getByRole('region', { name: '읽고 싶은 책 목록' })).toBeTruthy();
+  });
+
   it.each([[0, 100, '0'], [25, 100, '25'], [1, 3, '33.3'], [100, 100, '100'], [150, 100, '100']])(
     'displays %s / %s pages with a bounded %s percent bar', async (currentPage, totalPages, percent) => {
       setup([{ ...book, currentPage, totalPages }]);

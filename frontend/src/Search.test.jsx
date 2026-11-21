@@ -24,6 +24,16 @@ async function search(actor, keyword = '책') {
 }
 
 describe('search and add books', () => {
+  it('shows the signed-out recommendation message as plain text', async () => {
+    const requireLogin = vi.fn();
+    render(<Search api={{}} authenticated={false} requireLogin={requireLogin} />);
+    const recommendations = within(screen.getByRole('region', { name: '추천 도서' }));
+    const message = '로그인하면 인기 도서와 선호 장르 추천을 볼 수 있어요.';
+    expect(recommendations.queryByRole('button', { name: message })).toBeNull();
+    await userEvent.click(recommendations.getByText(message));
+    expect(requireLogin).not.toHaveBeenCalled();
+  });
+
   it('orders the search results by average rating with unrated books last', async () => {
     const higher = { ...book, title: '별점 높은 책', isbn13: '9780000000002' };
     const unrated = { ...book, title: '평가 없는 책', isbn13: '9780000000003' };
