@@ -31,7 +31,8 @@ export interface RecommendationDto {
   score: number;        // 0~1
   reasons: string[];    // 화면에 보여줄 추천 이유
   shelfCount: number;
-  reactionCount: number;
+  likeCount: number;      // 하트(읽고 싶은 책)를 누른 독자 수
+  reactionCount: number;  // 한줄평 좋아요·공감 합계
   averageRating: number | null;
 }
 

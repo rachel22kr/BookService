@@ -33,7 +33,7 @@ const GENRE_SIGNALS_SQL = `
   ) s
   GROUP BY "UserId", genre`;
 
-type RecommendationCandidate = Omit<RecommendationDto, "score" | "reasons"> & { likeCount: number };
+type RecommendationCandidate = Omit<RecommendationDto, "score" | "reasons">;
 
 const popularityOf = (book: RecommendationCandidate) => book.shelfCount + book.likeCount;
 
@@ -152,11 +152,11 @@ export class TasteService {
     const highestPopularity = ranked.length ? popularityOf(ranked[0]) : 0;
 
     return ranked.slice(0, take).map(candidate => {
-      const { likeCount, ...book } = candidate;
+      const book = candidate;
       const reasons: string[] = [];
       if (matches.length) reasons.push(`선호 장르 '${book.genre}'`);
       if (book.shelfCount > 0) reasons.push(`독자 ${book.shelfCount}명이 내 책장에 담은 책`);
-      if (likeCount > 0) reasons.push(`독자 ${likeCount}명이 좋아요를 누른 책`);
+      if (book.likeCount > 0) reasons.push(`독자 ${book.likeCount}명이 좋아요를 누른 책`);
       return {
         ...book,
         score: highestPopularity ? Math.round(popularityOf(candidate) / highestPopularity * 1000) / 1000 : 0,
