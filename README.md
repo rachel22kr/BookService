@@ -63,7 +63,7 @@ npm ci
 npm --prefix frontend ci
 ```
 
-서버는 환경변수로만 설정합니다. 루트 `.env.example`을 `.env`로 복사하고 값을 채우면 로컬에서 자동으로 읽으며, 이미 설정된 환경변수가 우선합니다. `appsettings.json`은 사용하지 않습니다. 주요 변수는 `ConnectionStrings__DefaultConnection`, `Jwt__Key`, `Kakao__RestApiKey`, `Nl__CertKey`, `Resend__ApiKey`, `Resend__From`, `Google__ClientId`, `Google__ClientSecret`, `Google__RedirectUri`, `OAuth__AllowedRedirectOrigins`, `PORT`입니다. 비밀정보는 `frontend/`, `VITE_*`, Git 또는 배포 웹 파일에 복사하지 마세요. 루트와 하위의 `.env`, `.env.*`는 무시하며, 비밀값 없는 `.env.example`만 추적합니다.
+서버는 환경변수로만 설정합니다. 루트 `.env.example`을 `.env`로 복사하고 값을 채우면 로컬에서 자동으로 읽으며, 이미 설정된 환경변수가 우선합니다. `appsettings.json`은 사용하지 않습니다. 주요 변수는 `ConnectionStrings__DefaultConnection`, `Jwt__Key`, `Kakao__RestApiKey`, `Nl__CertKey`, `Data4Library__AuthKey`, `Google__ClientId`, `Google__ClientSecret`, `Google__RedirectUri`, `OAuth__AllowedRedirectOrigins`, `PORT`입니다. 비밀정보는 `frontend/`, `VITE_*`, Git 또는 배포 웹 파일에 복사하지 마세요. 루트와 하위의 `.env`, `.env.*`는 무시하며, 비밀값 없는 `.env.example`만 추적합니다.
 
 ### 개발 실행
 
@@ -137,17 +137,12 @@ dotnet build MemoApp.sln --nologo
 세션 회귀 검증은 모의 HTTP 응답으로 이전 세션의 지연된 성공·실패·401, 같은 토큰 재로그인 및 현재 세션의 401 처리를 확인합니다. 실제 DB 쓰기·마이그레이션·외부 서비스 호출 없이 실행할 수 있습니다.
 
 ### 인증 흐름
-**이메일 회원가입** (가입 전 이메일 인증 필수)
-1. `POST /api/auth/email/send-code` `{ email }` → 6자리 코드 메일 발송 (10분 유효, 재발송은 60초 후)
-2. `POST /api/auth/email/verify` `{ email, code }` → 5회 틀리면 코드 무효
-3. 인증 후 30분 안에 `POST /api/auth/register`
-
-`Resend__ApiKey`가 없으면 메일을 보내지 않고 서버 콘솔에 코드를 출력합니다 (로컬 개발용).
+로그인은 **Google 로그인만** 지원합니다. 이메일·비밀번호 로그인과 이메일 인증 회원가입은 2026-11에 제거했습니다.
 
 **Google 로그인** (웹 리디렉트)
 1. 웹이 `GET /api/auth/oauth/google/start?redirect_uri=<웹 콜백 주소>&state=<임의값>` 으로 이동합니다.
 2. Google 로그인 후 브라우저가 `redirect_uri?code=...&state=...` 로 돌아옵니다 (실패 시 `?error=...`). 웹은 state가 보낸 값과 같은지 확인합니다.
-3. `POST /api/auth/oauth/exchange` `{ code }` → 일반 로그인과 같은 `AuthResponse` (코드는 1회용, 1분 유효)
+3. `POST /api/auth/oauth/exchange` `{ code }` → `AuthResponse` (코드는 1회용, 1분 유효)
 
 `redirect_uri`는 서버 자신(`Google__RedirectUri`와 같은 origin), `OAuth__AllowedRedirectOrigins`에 등록한 주소, 로컬 개발용 `http://localhost`만 허용됩니다.
 같은 이메일로 가입된 계정이 있으면 그 계정에 연결되고, 없으면 새로 가입됩니다. Google 콘솔의 "승인된 리디렉션 URI"에 `Google__RedirectUri` 값을 등록해야 합니다.

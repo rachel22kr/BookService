@@ -1,5 +1,8 @@
 // 1.3.1.3 성능 검증 스크립트 (의존성 없음, Node 22 이상)
 //
+// ⚠ 2026-11 이메일 회원가입 API를 제거해서 아래 signUp()은 더 이상 동작하지 않습니다.
+//   다시 측정하려면 테스트 DB에 사용자를 직접 넣고 Jwt__Key로 토큰을 만드는 방식으로 바꿔야 합니다.
+//
 // 서버를 테스트용 DB로 띄운 뒤 실행합니다. 운영 DB에는 절대 실행하지 마세요 (사용자·책·반응 데이터를 만듭니다).
 //   1) 서버: Resend__ApiKey를 비워 인증코드가 콘솔에 찍히게 하고, 출력을 파일로 남김
 //        Resend__ApiKey= PORT=18080 ConnectionStrings__DefaultConnection=<테스트 DB> npm run dev > server.log 2>&1
