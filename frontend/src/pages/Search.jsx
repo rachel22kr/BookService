@@ -9,6 +9,7 @@ import { AverageBookRating, compareRatings } from '../components/BookRating.jsx'
 import { Recommendations, RECOMMENDATION_LOGIN_MESSAGE } from './Home.jsx';
 import ScrollThumb from '../components/ScrollThumb.jsx';
 import OptionMenu from '../components/OptionMenu.jsx';
+import GenreBrowseMenu, { BROWSE_REGIONS } from '../components/GenreBrowseMenu.jsx';
 
 const SEARCH_FIELDS = {
   title: { label: '제목', inputLabel: '책 제목', placeholder: '책 제목을 입력하세요' },
@@ -16,6 +17,7 @@ const SEARCH_FIELDS = {
   publisher: { label: '출판사', inputLabel: '출판사 이름', placeholder: '출판사 이름을 입력하세요' },
 };
 const SEARCH_ORDERS = [['accuracy', '정확도순'], ['latest', '최신 출판순'], ['rating', '별점순']];
+const BROWSE_ORDERS = [['accuracy', '인기순'], ['rating', '별점순']];
 
 function fitGenrePanel(menu) {
   if (!menu?.open) return;
@@ -73,13 +75,16 @@ export default function Search({ api, revision, notify, refresh, authenticated =
     field: cache?.submittedField || 'title',
     genres,
     sort: order === 'latest' ? 'latest' : 'accuracy',
+    browse: cache?.submittedBrowse || null,
   });
+  const browsing = submitted.current.browse;
   useEffect(() => {
     if (cache) Object.assign(cache, {
       keyword, field, genres, order,
       state: state.loading ? { data: [], loading: false, searched: false, error: '' } : state,
       submitted: submitted.current.keyword,
       submittedField: submitted.current.field,
+      submittedBrowse: submitted.current.browse,
     });
   }, [cache, keyword, field, genres, order, state]);
   useEffect(() => {
@@ -114,7 +119,12 @@ export default function Search({ api, revision, notify, refresh, authenticated =
     event.preventDefault();
     if (!keyword.trim()) { setValidation('검색어를 입력해주세요.'); return; }
     setValidation('');
-    runSearch({ keyword: keyword.trim(), field, genres, sort: order === 'latest' ? 'latest' : 'accuracy' });
+    runSearch({ keyword: keyword.trim(), field, genres, sort: order === 'latest' ? 'latest' : 'accuracy', browse: null });
+  }
+  // 국내도서/해외도서 → 장르를 고르면 그 장르의 인기 도서를 보여준다 (검색어·장르 필터와 별개)
+  function browse(selected) {
+    if (order === 'latest') setOrder('accuracy');
+    runSearch({ ...submitted.current, keyword: '', browse: selected });
   }
   async function runSearch(criteria) {
     submitted.current = criteria;
@@ -124,9 +134,11 @@ export default function Search({ api, revision, notify, refresh, authenticated =
     active.current = controller;
     setState({ data: [], loading: true, searched: true, error: '' });
     try {
-      const data = await api.search(criteria.keyword, controller.signal, {
-        field: criteria.field, genres: criteria.genres, ...(criteria.sort === 'latest' && { sort: 'latest' }),
-      });
+      const data = criteria.browse
+        ? await api.browse(criteria.browse.region, criteria.browse.genre, controller.signal)
+        : await api.search(criteria.keyword, controller.signal, {
+          field: criteria.field, genres: criteria.genres, ...(criteria.sort === 'latest' && { sort: 'latest' }),
+        });
       if (!controller.signal.aborted) setState({ data, loading: false, searched: true, error: '' });
     } catch (e) {
       if (!controller.signal.aborted) setState({ data: [], loading: false, searched: true, error: e?.message || '검색 결과를 불러오지 못했어요.' });
@@ -222,15 +234,18 @@ export default function Search({ api, revision, notify, refresh, authenticated =
         </svg>
       </button>
     </form>
+    <GenreBrowseMenu selected={browsing} onSelect={browse} />
     {validation && <Empty error>{validation}</Empty>}
     {shelf.error && <Empty error onRetry={shelf.retry}>책장 보유 여부를 확인하지 못했어요. {shelf.error}</Empty>}
     {likes.error && <Empty error onRetry={likes.retry}>읽고 싶은 책 목록을 확인하지 못했어요. {likes.error}</Empty>}
     <div className="result-count">
-      <span aria-live="polite">{state.searched && !state.loading && !state.error ? `검색 결과 ${state.data.length}권` : '도서 탐색'}</span>
+      <span aria-live="polite">{state.searched && !state.loading && !state.error
+        ? browsing ? `${BROWSE_REGIONS[browsing.region]} › ${browsing.genre} 인기 도서 ${state.data.length}권` : `검색 결과 ${state.data.length}권`
+        : '도서 탐색'}</span>
       {state.searched && <div className="book-list-controls">
         <OptionMenu label="도서 검색 결과 정렬" groupLabel="검색 결과 정렬 방식"
-          options={SEARCH_ORDERS} value={order} onChange={changeOrder} widthLabel="최신 출판순" />
-        <details className="search-genre-menu" ref={genreMenu}
+          options={browsing ? BROWSE_ORDERS : SEARCH_ORDERS} value={order} onChange={changeOrder} widthLabel="최신 출판순" />
+        {!browsing && <details className="search-genre-menu" ref={genreMenu}
         onToggle={event => fitGenrePanel(event.currentTarget)}
         onKeyDown={event => {
           if (event.key === 'Escape' && event.currentTarget.open) {
@@ -257,11 +272,11 @@ export default function Search({ api, revision, notify, refresh, authenticated =
             <button className="btn-primary btn-sm" type="submit">적용</button>
           </div>
         </form>
-      </details></div>}
+      </details>}</div>}
     </div>
     {order === 'rating' && averages.error && <Empty error onRetry={averages.retry}>평균 별점을 불러오지 못했어요.</Empty>}
     <div className="book-grid search-results" role="region" aria-label="도서 검색 결과">{state.loading ? <Loading>검색 중이에요…</Loading> : state.error ? <Empty error onRetry={() => runSearch(submitted.current)}>{state.error}</Empty> :
-      !state.searched ? <Empty>{input.inputLabel}을 입력해 검색해보세요.</Empty> : !books.length ? <Empty>{genres.length ? '선택한 장르에 맞는 결과가 없어요.' : '결과 없음'}</Empty> : books.map((book, index) => {
+      !state.searched ? <Empty>{input.inputLabel}을 입력해 검색해보세요.</Empty> : !books.length ? <Empty>{browsing ? '이 장르의 인기 도서를 찾지 못했어요.' : genres.length ? '선택한 장르에 맞는 결과가 없어요.' : '결과 없음'}</Empty> : books.map((book, index) => {
         const isbn13 = book.isbn13?.trim();
         const result = addResults[isbn13];
         const isRegistered = owned.has(isbn13) || result?.registered;
