@@ -656,6 +656,8 @@ html { -webkit-tap-highlight-color:transparent; }
   border-right: 1px solid var(--line);
   color: var(--text);
 }
+/* 펼친 검색 기준 목록(제목/저자/출판사)이 바로 아래 '장르로 찾기'(z-index:6)에 가려지지 않게 */
+.search-field-menu[open] { z-index: 7; }
 .search-field-menu summary {
   display: flex;
   align-items: center;
