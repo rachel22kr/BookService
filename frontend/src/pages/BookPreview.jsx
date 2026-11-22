@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Cover, Empty, Loading, Heading } from '../components/UI.jsx';
 import AddShelfButton from '../components/AddShelfButton.jsx';
+import BookLikeButton from '../components/BookLikeButton.jsx';
 import BookRating, { AverageBookRating, useBookRating } from '../components/BookRating.jsx';
 import { useResource } from '../useResource.js';
 
@@ -29,6 +30,30 @@ function Preview({ book, reader, api, authenticated, revision, back, ...props })
   const detailIsbn = info.isbn13?.trim() || isbn;
   const ratingBookId = info.bookId || book.bookId;
   const rating = useBookRating(api, owned ? null : ratingBookId, owned ? null : detailIsbn);
+  // 읽고 싶은 책(하트): 누른 결과는 서버 재조회 없이 바로 반영 (undefined = 서버 값, null = 취소함, 숫자 = 담은 bookId)
+  const likes = useResource(signal => authenticated && api.likes ? api.likes(signal) : Promise.resolve([]), [api, revision, authenticated]);
+  const [likeOverride, setLikeOverride] = useState(undefined);
+  const [liking, setLiking] = useState(false);
+  const serverLikedId = likes.data.find(item => item.isbn13?.trim() === detailIsbn)?.bookId;
+  const likedId = likeOverride === undefined ? serverLikedId : likeOverride ?? undefined;
+  async function toggleLike() {
+    if (!authenticated) return props.requireLogin?.();
+    if (!detailIsbn || liking || likes.loading || likes.error) return;
+    setLiking(true);
+    try {
+      if (likedId !== undefined) {
+        await api.unlike(likedId);
+        setLikeOverride(null);
+        props.notify?.('좋아요를 취소했어요');
+      } else {
+        const liked = await api.like(detailIsbn);
+        setLikeOverride(liked.bookId);
+        props.notify?.('읽고 싶은 책에 담았어요');
+      }
+    } catch (e) {
+      props.notify?.(e?.message || '좋아요를 처리하지 못했어요. 다시 시도해주세요.', true);
+    } finally { setLiking(false); }
+  }
   if (owned) return reader(owned);
   return <section className="book-preview">
     <button className="back-button" onClick={back}>← 이전 화면으로</button>
@@ -48,8 +73,12 @@ function Preview({ book, reader, api, authenticated, revision, back, ...props })
           {genre && <div><dt>장르</dt><dd>{genre}</dd></div>}
           <div><dt>ISBN</dt><dd>{detailIsbn || '정보 없음'}</dd></div>
         </dl>
-        <AddShelfButton {...props} api={api} authenticated={authenticated} book={{ isbn13: detailIsbn }}
-          owned={false} blocked={shelf.loading || !!shelf.error} onAdded={setAdded} />
+        <div className="preview-actions">
+          <AddShelfButton {...props} api={api} authenticated={authenticated} book={{ isbn13: detailIsbn }}
+            owned={false} blocked={shelf.loading || !!shelf.error} onAdded={setAdded} />
+          {detailIsbn && <BookLikeButton title={title} pressed={likedId !== undefined}
+            disabled={authenticated && (liking || likes.loading || !!likes.error)} onClick={toggleLike} />}
+        </div>
         {detailIsbn && <p className="shelf-note">책장에 담으면 진행률과 기존 한줄평 화면을 이용할 수 있어요.</p>}
       </div>
       <section className="preview-description" aria-labelledby="preview-description-title">
