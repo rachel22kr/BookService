@@ -978,3 +978,16 @@ html, .review-list-scroll, .search-genre-options, .reading-textarea { scrollbar-
   .preview-information { flex-wrap:wrap; }
   .preview-description { flex-basis:100%; padding:16px 0 0; border-left:0; border-top:1px solid var(--line); }
 }
+
+/* 내 책장 책 상세: 제목과 진행률 사이에 책 소개 */
+.reader-description { margin-top:12px; }
+.reader-description p { margin:0; font-size:13px; line-height:1.7; color:var(--text); overflow-wrap:anywhere;
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; line-clamp:4; overflow:hidden; }
+.reader-description p.is-expanded { display:block; -webkit-line-clamp:unset; line-clamp:none; }
+.reader-description-toggle { margin-top:2px; font-size:12px; color:var(--muted); }
+/* 왼쪽 "나만 보는 메모"와 오른쪽 "한줄평 작성하기"의 아래쪽 끝을 맞춤: 두 칸 모두 남는 높이를 늘려 채움 */
+@media (min-width: 701px) {
+  .reader-left { display:flex; flex-direction:column; }
+  .reader-left > .private-book-memo { flex:1 0 auto; }
+  .reader-main > .section-card:first-child { flex:1 0 auto; }
+}
