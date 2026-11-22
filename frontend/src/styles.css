@@ -951,3 +951,20 @@ html, .review-list-scroll, .search-genre-options, .reading-textarea { scrollbar-
   .genre-browse-flyout { top:100%; left:0; padding:6px 0 0; }
   .genre-browse-panel { grid-template-columns:repeat(2, minmax(120px, 1fr)); width:min(300px, calc(100vw - 32px)); }
 }
+
+/* 월간 도서: 지난달 인기 대출 순위 */
+.monthly-list { margin:0; padding:0; list-style:none; border-top:2px solid #656969; }
+.monthly-item { display:grid; grid-template-columns:44px 64px minmax(0, 1fr) auto; align-items:center; gap:16px; padding:14px 4px; border-bottom:1px solid var(--line); }
+.monthly-rank { font-size:20px; font-weight:700; color:var(--muted); text-align:center; font-variant-numeric:tabular-nums; }
+.monthly-rank-top { color:var(--accent); }
+.monthly-cover { width:64px; height:92px; object-fit:cover; border-radius:4px; background:#eef1f0; }
+.monthly-info { min-width:0; }
+.monthly-info .book-title { display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.monthly-meta { margin-top:4px; color:var(--muted); font-size:12px; }
+.monthly-source { margin-top:16px; color:var(--muted); font-size:12px; }
+@media (max-width: 700px) {
+  .monthly-item { grid-template-columns:32px 52px minmax(0, 1fr); gap:12px; }
+  .monthly-rank { font-size:17px; }
+  .monthly-cover { width:52px; height:75px; }
+  .monthly-detail { display:none; }
+}

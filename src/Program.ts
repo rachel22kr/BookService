@@ -16,6 +16,8 @@ import { BookRatingController } from "./books/Controllers/BookRatingController";
 import { MyBookService } from "./books/Services/MyBookService";
 import { LibraryController } from "./books/Controllers/LibraryController";
 import { GenreBrowseService } from "./books/Services/GenreBrowseService";
+import { MonthlyBookService } from "./monthly/Services/MonthlyBookService";
+import { MonthlyBookController } from "./monthly/Controllers/MonthlyBookController";
 import { BookRegistrationService } from "./books/Services/BookRegistrationService";
 import { BookRegistrationController } from "./books/Controllers/BookRegistrationController";
 import { MyBookController } from "./books/Controllers/MyBookController";
@@ -70,6 +72,7 @@ async function main() {
   app.use("/api/auth/oauth", OAuthController(authService, googleOAuthService, oauthStateStore));
   app.use("/api/library/books", BookRegistrationController(bookRegistrationService, authorize));
   app.use("/api/library", LibraryController(bookService, new GenreBrowseService(configuration)));
+  app.use("/api/monthly", MonthlyBookController(new MonthlyBookService(db, configuration)));
   app.use("/api/mybooks", MyBookController(myBookService, authorize));
   app.use("/api/ratings", BookRatingController(new BookRatingService(db), authorize));
   app.use("/api/likes", LikeController(likeService, authorize));
