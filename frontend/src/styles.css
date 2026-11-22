@@ -625,6 +625,9 @@ html { -webkit-tap-highlight-color:transparent; }
 .recommendation-card .muted { font-size:13px; color:var(--muted); }
 .recommendation-reasons { padding:0; list-style:none; font-size:12px; color:var(--muted); }
 .v4 .recommendation-card > .btn-secondary { align-self:center; width:calc(100% - 24px); max-width:190px; margin-top:auto; padding-inline:8px; }
+/* 추천 도서 카드: 내 책장에 추가 + 하트 */
+.v4 .recommendation-actions { display:flex; align-items:center; justify-content:center; gap:4px; align-self:center; width:calc(100% - 24px); max-width:226px; margin-top:auto; }
+.v4 .recommendation-actions > .btn-secondary { flex:1; min-width:0; padding-inline:8px; }
 .v4 .search-bar {
   max-width: 720px;
   margin: 18px 0 26px;

@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Cover, Empty, Loading } from '../components/UI.jsx';
 import { AverageBookRating, compareRatings } from '../components/BookRating.jsx';
 import OptionMenu from '../components/OptionMenu.jsx';
 import HelpHeading from '../components/HelpHeading.jsx';
 import AddShelfButton from '../components/AddShelfButton.jsx';
+import BookLikeButton from '../components/BookLikeButton.jsx';
 import RecommendationTitle from '../components/RecommendationTitle.jsx';
 import TasteSummary from '../components/TasteSummary.jsx';
 import { useResource } from '../useResource.js';
@@ -95,6 +96,36 @@ const RECOMMENDATION_ORDERS = [
 export function Recommendations({ api, revision, shelf, openBook, showProfile = true, ...props }) {
   const profile = useResource(signal => showProfile ? api.taste(signal) : Promise.resolve(null), [api, revision, showProfile]);
   const recommendations = useResource(signal => api.recommendations(signal), [api, revision]);
+  // 읽고 싶은 책(하트): 누른 결과는 서버 재조회 없이 바로 반영 (ISBN13 → bookId, 취소했으면 null)
+  // 추천 도서가 있을 때만 하트 상태를 위해 목록을 가져온다
+  const hasRecommendations = recommendations.data.length > 0;
+  const likes = useResource(signal => hasRecommendations && api.likes ? api.likes(signal) : Promise.resolve([]),
+    [api, revision, hasRecommendations]);
+  const [likeOverrides, setLikeOverrides] = useState({});
+  const [liking, setLiking] = useState(null);
+  const likedIds = useMemo(() => {
+    const map = new Map((likes.data || []).map(book => [book.isbn13?.trim(), book.bookId]).filter(([isbn13]) => isbn13));
+    for (const [isbn13, bookId] of Object.entries(likeOverrides)) bookId === null ? map.delete(isbn13) : map.set(isbn13, bookId);
+    return map;
+  }, [likes.data, likeOverrides]);
+  async function toggleLike(isbn13) {
+    if (!isbn13 || liking !== null || likes.loading || likes.error) return;
+    const likedId = likedIds.get(isbn13);
+    setLiking(isbn13);
+    try {
+      if (likedId !== undefined) {
+        await api.unlike(likedId);
+        setLikeOverrides(values => ({ ...values, [isbn13]: null }));
+        props.notify?.('좋아요를 취소했어요');
+      } else {
+        const liked = await api.like(isbn13);
+        setLikeOverrides(values => ({ ...values, [isbn13]: liked.bookId }));
+        props.notify?.('읽고 싶은 책에 담았어요');
+      }
+    } catch (e) {
+      props.notify?.(e?.message || '좋아요를 처리하지 못했어요. 다시 시도해주세요.', true);
+    } finally { setLiking(null); }
+  }
   const hasTaste = showProfile && !profile.loading && !profile.error && profile.data.preferredGenres?.length > 0;
   const [filters, setFilters] = useState(emptyFilters);
   const [sort, setSort] = useState('');
@@ -162,9 +193,13 @@ export function Recommendations({ api, revision, shelf, openBook, showProfile = 
               <p className="muted book-byline">{[book.author, book.publisher].filter(Boolean).join(' | ')}</p>
               <AverageBookRating rating={book.averageRating} />
               {book.reasons.length > 0 && <ul className="recommendation-reasons">{book.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>}
-              <AddShelfButton {...props} api={api} book={book}
-                owned={shelf.data.some(item => item.isbn13?.trim() === book.isbn13?.trim())}
-                blocked={shelf.loading || !!shelf.error} />
+              <div className="recommendation-actions">
+                <AddShelfButton {...props} api={api} book={book}
+                  owned={shelf.data.some(item => item.isbn13?.trim() === book.isbn13?.trim())}
+                  blocked={shelf.loading || !!shelf.error} />
+                {book.isbn13?.trim() && api.like && <BookLikeButton title={book.title} pressed={likedIds.has(book.isbn13.trim())}
+                  disabled={liking !== null || likes.loading || !!likes.error} onClick={() => toggleLike(book.isbn13.trim())} />}
+              </div>
             </article>;
           })}</div>}
       </>}

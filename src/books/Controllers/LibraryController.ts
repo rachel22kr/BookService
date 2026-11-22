@@ -66,6 +66,15 @@ export function LibraryController(bookService: IBookService, genreBrowseService?
     }
   }));
 
+  // 검색 결과 정렬용: ISBN별 책장에 담은 수·하트 수 (쉼표로 최대 50권)
+  router.get("/popularity", action(async (req, res) => {
+    if (typeof req.query.isbn !== "string" || req.query.isbn.length > 1500)
+      return res.status(400).json({ message: "조회할 ISBN을 확인해주세요." });
+    const isbns = [...new Set(req.query.isbn.split(",").map(isbn => isbn.trim()).filter(Boolean))];
+    if (isbns.length > 50) return res.status(400).json({ message: "한 번에 최대 50권까지 조회할 수 있어요." });
+    return res.status(200).json(await bookService.getPopularityByIsbns(isbns));
+  }));
+
   // ISBN13 단건 조회 (카카오 + 국립중앙도서관 페이지 수·장르)
   router.get("/lookup", action(async (req, res) => {
     const { isbn } = bindQuery<{ isbn: string }>(req, { isbn: "string" }, { isbn: "" });

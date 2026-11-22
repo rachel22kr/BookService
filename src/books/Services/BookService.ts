@@ -9,7 +9,7 @@ import { BookQueryDto } from "../Dtos/BookQueryDto";
 import { BookSearchResultDto } from "../Dtos/BookSearchResultDto";
 import { SeojiDoc, SeojiResponse } from "../Dtos/Seoji/SeojiResponse";
 import { genreFromKdc, parsePageCount, seojiClassCode } from "../Genre";
-import { BookSearchOptions, IBookService } from "./IBookService";
+import { BookPopularity, BookSearchOptions, IBookService } from "./IBookService";
 
 // C# Uri.EscapeDataString과 동일 (RFC 3986 unreserved 외 모두 인코딩)
 function escapeDataString(value: string): string {
@@ -225,6 +225,24 @@ export class BookService implements IBookService {
       console.warn(`[${DATA4LIBRARY}] ${isbn13} 책 소개 조회 실패: ${ex instanceof Error ? ex.message : String(ex)}`);
       return "";
     }
+  }
+
+  async getPopularityByIsbns(isbns: readonly string[]): Promise<Record<string, BookPopularity>> {
+    if (!isbns.length) return {};
+    const { rows } = await this.db.query<{ isbn13: string; shelfCount: number; likeCount: number }>(
+      `SELECT b."Isbn13" AS isbn13,
+              (SELECT COUNT(DISTINCT ub."UserId") FROM "UserBooks" ub WHERE ub."BookId" = b."Id")::int AS "shelfCount",
+              (SELECT COUNT(*) FROM "BookLikes" bl WHERE bl."BookId" = b."Id")::int AS "likeCount"
+       FROM "Books" b WHERE b."Isbn13" = ANY($1::text[])`,
+      [isbns]
+    );
+    const result: Record<string, BookPopularity> = {};
+    // 같은 ISBN이 여러 행(직접 등록 등)이면 합산
+    for (const { isbn13, shelfCount, likeCount } of rows) {
+      const current = result[isbn13] ?? { shelfCount: 0, likeCount: 0 };
+      result[isbn13] = { shelfCount: current.shelfCount + shelfCount, likeCount: current.likeCount + likeCount };
+    }
+    return result;
   }
 
   private kakaoHeaders(): RequestInit {
