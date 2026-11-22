@@ -88,9 +88,9 @@ export default function Home(props) {
   </div>;
 }
 
-const emptyFilters = { genre: '', shelfCount: '', reactionCount: '', averageRating: '' };
+const emptyFilters = { genre: '', shelfCount: '', likeCount: '', averageRating: '' };
 const RECOMMENDATION_ORDERS = [
-  ['', '인기순'], ['shelfCount', '책장에 많이 담은 순'], ['reactionCount', '반응 많은 순'], ['averageRating', '별점순'],
+  ['', '인기순'], ['shelfCount', '책장에 많이 담은 순'], ['likeCount', '하트 많은 순'], ['averageRating', '별점순'],
 ];
 
 export function Recommendations({ api, revision, shelf, openBook, showProfile = true, ...props }) {
@@ -129,8 +129,8 @@ export function Recommendations({ api, revision, shelf, openBook, showProfile = 
   const hasTaste = showProfile && !profile.loading && !profile.error && profile.data.preferredGenres?.length > 0;
   const [filters, setFilters] = useState(emptyFilters);
   const [sort, setSort] = useState('');
-  const { genre, shelfCount, reactionCount, averageRating } = filters;
-  const activeCount = [genre, shelfCount, reactionCount, averageRating].filter(Boolean).length;
+  const { genre, shelfCount, likeCount, averageRating } = filters;
+  const activeCount = [genre, shelfCount, likeCount, averageRating].filter(Boolean).length;
   const genres = [...new Set(recommendations.data.map(book => book.genre).filter(Boolean))]
     .sort((a, b) => a.localeCompare(b, 'ko'));
   const genreOptions = [['', '전체 장르'], ...(genre && !genres.includes(genre) ? [[genre, genre]] : []),
@@ -138,7 +138,7 @@ export function Recommendations({ api, revision, shelf, openBook, showProfile = 
   const shown = recommendations.data.filter(book =>
     (!genre || book.genre === genre) &&
     (!shelfCount || book.shelfCount >= Number(shelfCount)) &&
-    (!reactionCount || book.reactionCount >= Number(reactionCount)) &&
+    (!likeCount || book.likeCount >= Number(likeCount)) &&
     (!averageRating || (Number.isFinite(book.averageRating) && book.averageRating >= Number(averageRating))));
   if (sort === 'averageRating') shown.sort((a, b) => compareRatings(a.averageRating, b.averageRating));
   else if (sort) shown.sort((a, b) => (b[sort] ?? 0) - (a[sort] ?? 0));
@@ -158,8 +158,8 @@ export function Recommendations({ api, revision, shelf, openBook, showProfile = 
         <label>담은 독자 수 (최소)
           <input type="number" min="0" name="shelfCount" value={shelfCount} onChange={changeFilter} placeholder="제한 없음" />
         </label>
-        <label>반응 수 (최소)
-          <input type="number" min="0" name="reactionCount" value={reactionCount} onChange={changeFilter} placeholder="제한 없음" />
+        <label>하트 수 (최소)
+          <input type="number" min="0" name="likeCount" value={likeCount} onChange={changeFilter} placeholder="제한 없음" />
         </label>
         <label>평균 별점 (최소)
           <input type="number" min="0" max="5" step="0.1" name="averageRating" value={averageRating}
