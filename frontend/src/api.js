@@ -71,6 +71,7 @@ export function createApi(token, onExpired, isCurrent = () => true) {
       if (genres.length) query.push(`genre=${encodeURIComponent(genres.join(','))}`);
       return request(`/api/library/search?${query.join('&')}`, { signal });
     },
+    browse: (region, genre, signal) => request(`/api/library/browse?region=${encodeURIComponent(region)}&genre=${encodeURIComponent(genre)}`, { signal }),
     add: (isbn13) => request('/api/mybooks', { method: 'POST', body: { isbn13 } }),
     registerBook: (body) => request('/api/library/books', { method: 'POST', body }),
     remove: (id) => request(`/api/mybooks/${id}`, { method: 'DELETE' }),

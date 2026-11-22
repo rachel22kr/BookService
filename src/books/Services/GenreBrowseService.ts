@@ -1,0 +1,116 @@
+import { IConfiguration } from "../../Common/Configuration";
+import { InvalidOperationError } from "../../Common/Http/Errors";
+import { DEFAULT_RETRY_OPTIONS, fetchJsonWithRetry } from "../../Common/Http/ExternalHttp";
+import { isNullOrWhiteSpace } from "../../Common/Validators/InputValidator";
+import { BookSearchResultDto } from "../Dtos/BookSearchResultDto";
+import {
+  BrowseGenre, BrowseRegion, browseQuery, cleanAuthors, cleanTitle, matchesBrowseGenre,
+} from "../BrowseGenres";
+import { genreFromKdc } from "../Genre";
+
+const DATA4LIBRARY = "도서관 정보나루";
+const RESULT_LIMIT = 40;
+const PAGE_SIZE = 200;
+const MAX_PAGES = 5; // 시처럼 드문 장르는 인기순 1,000권까지 훑어서 고른다
+// 정보나루는 200권 단위 응답이 3초를 넘기는 경우가 많다
+const RETRY = { ...DEFAULT_RETRY_OPTIONS, timeoutMs: 10000, maxAttempts: 2 };
+const CACHE_MS = 12 * 60 * 60 * 1000; // 하루 호출 횟수 제한이 있어 12시간 동안 재사용
+const PERIOD_DAYS = 90;
+
+interface LoanItemDoc {
+  bookname?: string;
+  authors?: string;
+  publisher?: string;
+  isbn13?: string;
+  addition_symbol?: string;
+  class_no?: string;
+  bookImageURL?: string;
+}
+
+interface LoanItemResponse {
+  response?: {
+    error?: string;
+    docs?: { doc: LoanItemDoc }[];
+  };
+}
+
+function ymd(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+function toResult(doc: LoanItemDoc): BookSearchResultDto {
+  const classNo = (doc.class_no ?? "").trim();
+  return {
+    title: cleanTitle(doc.bookname),
+    author: cleanAuthors(doc.authors),
+    publisher: (doc.publisher ?? "").trim(),
+    totalPages: 0,
+    isbn13: (doc.isbn13 ?? "").trim(),
+    cover: doc.bookImageURL ?? "",
+    category: classNo ? `KDC ${classNo}` : "",
+    genre: genreFromKdc(classNo) ?? "",
+  };
+}
+
+// 국내/해외 + 장르별 최근 인기대출 도서 (도서관 정보나루)
+export class GenreBrowseService {
+  private readonly cache = new Map<string, { at: number; books: BookSearchResultDto[] }>();
+
+  constructor(private readonly config: IConfiguration, private readonly now: () => Date = () => new Date()) {}
+
+  async popularBooks(genre: BrowseGenre, region: BrowseRegion): Promise<BookSearchResultDto[]> {
+    const key = `${region}|${genre.label}`;
+    const cached = this.cache.get(key);
+    if (cached && this.now().getTime() - cached.at < CACHE_MS) return cached.books;
+
+    const authKey = this.config.get("Data4Library:AuthKey");
+    if (isNullOrWhiteSpace(authKey))
+      throw new InvalidOperationError("도서관 정보나루 인증키가 설정되지 않았습니다. (환경변수 Data4Library__AuthKey 확인)");
+
+    const end = this.now();
+    end.setDate(end.getDate() - 1);
+    const start = new Date(end);
+    start.setDate(start.getDate() - PERIOD_DAYS);
+    const base = {
+      authKey: authKey!,
+      format: "json",
+      pageSize: String(PAGE_SIZE),
+      startDt: ymd(start),
+      endDt: ymd(end),
+      ...browseQuery(genre, region),
+    };
+    const fetchPage = async (pageNo: number): Promise<LoanItemDoc[]> => {
+      const params = new URLSearchParams({ ...base, pageNo: String(pageNo) });
+      const data = await fetchJsonWithRetry<LoanItemResponse | null>(
+        DATA4LIBRARY, `http://data4library.kr/api/loanItemSrch?${params}`, {}, RETRY);
+      if (data?.response?.error) throw new InvalidOperationError(`${DATA4LIBRARY} 오류: ${data.response.error}`);
+      return (data?.response?.docs ?? []).map(item => item.doc).filter(Boolean);
+    };
+
+    const seen = new Set<string>();
+    const books: BookSearchResultDto[] = [];
+    const collect = (docs: LoanItemDoc[]) => {
+      for (const doc of docs) {
+        if (books.length >= RESULT_LIMIT) return;
+        if (!matchesBrowseGenre(genre, region, doc)) continue;
+        const book = toResult(doc);
+        // 같은 책의 다른 판·권(ISBN만 다름)은 한 번만
+        const sameBook = `${book.title}|${book.author}`;
+        if (!book.isbn13 || seen.has(book.isbn13) || seen.has(sameBook)) continue;
+        seen.add(book.isbn13).add(sameBook);
+        books.push(book);
+      }
+    };
+
+    const first = await fetchPage(1);
+    collect(first);
+    if (books.length < RESULT_LIMIT && first.length === PAGE_SIZE) {
+      const pageNumbers = Array.from({ length: MAX_PAGES - 1 }, (_, i) => i + 2);
+      // 뒤쪽 페이지 실패는 앞에서 모은 결과만으로 보여준다
+      const rest = await Promise.all(pageNumbers.map(n => fetchPage(n).catch(() => [] as LoanItemDoc[])));
+      for (const docs of rest) collect(docs);
+    }
+    this.cache.set(key, { at: this.now().getTime(), books });
+    return books;
+  }
+}

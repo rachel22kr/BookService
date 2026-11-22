@@ -924,3 +924,30 @@ html, .review-list-scroll, .search-genre-options, .reading-textarea { scrollbar-
 .rating-guide-dialog p { margin:0; color:var(--muted); word-break:keep-all; overflow-wrap:break-word; }
 .rating-guide-dialog .confirmation-actions { margin-top:18px; }
 .rating-guide-dialog .confirmation-actions .btn-primary { min-width:76px; padding:8px 14px; border-radius:6px; }
+
+/* 책 검색: 국내도서/해외도서 → 장르 펼침 메뉴 */
+.genre-browse { position:relative; z-index:6; display:flex; align-items:flex-start; gap:14px; margin:-10px 0 22px; }
+.genre-browse-title { padding-top:9px; color:var(--muted); font-size:13px; white-space:nowrap; }
+.genre-browse-regions { display:grid; width:132px; margin:0; padding:4px; list-style:none; border:1px solid var(--line); border-radius:8px; background:#fff; }
+.genre-browse-region { position:relative; }
+.genre-browse-region > button { display:flex; align-items:center; justify-content:space-between; width:100%; padding:8px 10px; border:0; border-radius:5px; background:transparent; color:var(--text); font-size:14px; text-align:left; }
+.genre-browse-region > button:hover, .genre-browse-region > button[aria-expanded="true"] { background:#eaf5f2; color:var(--accent); }
+.genre-browse-region > button.is-selected { color:var(--accent); font-weight:700; }
+.genre-browse-arrow { width:6px; height:6px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(-45deg); }
+/* 옆으로 펼쳐지는 장르 목록. 바깥 flyout의 padding이 버튼과 목록 사이 틈을 메워 마우스를 옮기는 동안 닫히지 않게 함 */
+.genre-browse-flyout { position:absolute; top:-5px; left:100%; padding-left:10px; }
+.genre-browse-panel {
+  display:grid; grid-template-columns:repeat(3, minmax(108px, auto)); gap:2px; padding:6px;
+  border:1px solid var(--line); border-radius:8px; background:#fff; box-shadow:0 8px 24px #20272722;
+}
+.genre-browse-panel > button { padding:8px 10px; border:0; border-radius:5px; background:transparent; color:var(--text); font-size:13px; text-align:left; white-space:nowrap; }
+.genre-browse-panel > button:hover { background:#f3f5f4; color:var(--accent); }
+.genre-browse-panel > button[aria-pressed="true"] { background:#eaf5f2; color:var(--accent); font-weight:700; }
+.genre-browse button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+@media (max-width: 700px) {
+  .genre-browse { flex-direction:column; gap:6px; margin-top:0; }
+  .genre-browse-title { padding-top:0; }
+  /* 좁은 화면에서는 옆이 아니라 아래로 펼침 */
+  .genre-browse-flyout { top:100%; left:0; padding:6px 0 0; }
+  .genre-browse-panel { grid-template-columns:repeat(2, minmax(120px, 1fr)); width:min(300px, calc(100vw - 32px)); }
+}
