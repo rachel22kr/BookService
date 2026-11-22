@@ -99,6 +99,9 @@ export const swaggerDocument = {
         responses: ok(ref("MyBookDto")),
       },
     },
+    "/api/monthly": {
+      get: { tags: ["Monthly"], description: "지난달 도서관 인기 대출 도서 순위 (도서관 정보나루, 최대 50권)", responses: ok(ref("MonthlyBooksDto")) },
+    },
     "/api/likes": {
       get: { tags: ["Like"], description: "읽고 싶은 책 목록 (좋아요한 최신순)", responses: ok(arrayOf("LikedBookDto")) },
       post: {
@@ -176,6 +179,13 @@ export const swaggerDocument = {
   },
   components: {
     schemas: {
+      MonthlyBooksDto: {
+        type: "object",
+        properties: {
+          month: str,
+          books: { type: "array", items: { type: "object", properties: { rank: int, isbn13: str, title: str, author: str, publisher: str, cover: str, genre: str, loanCount: int } } },
+        },
+      },
       OAuthExchangeDto: { type: "object", properties: { code: str } },
       UserDto: { type: "object", properties: { id: int, name: str, email: str, createdAt: date } },
       AuthResponse: { type: "object", properties: { user: ref("UserDto"), accessToken: str } },
