@@ -1,4 +1,4 @@
-// Real HTTP + Express + JWT + frontend adapter; DB/mail/Google/provider are test doubles.
+// Real HTTP + Express + JWT + frontend adapter; DB/Google/provider are test doubles.
 // No .env, actual credentials, migrations, database writes or external requests.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -8,10 +8,6 @@ const path = require('node:path');
 const express = require('express');
 const cors = require('cors');
 const jwt = require('jsonwebtoken');
-const bcrypt = require('bcryptjs');
-const { AuthService } = require('../dist/auth/Services/AuthService');
-const { AuthController } = require('../dist/auth/Controllers/AuthController');
-const { EmailVerificationController } = require('../dist/auth/Controllers/EmailVerificationController');
 const { OAuthController } = require('../dist/auth/Controllers/OAuthController');
 const { OAuthStateStore } = require('../dist/auth/Services/OAuthStateStore');
 const { LibraryController } = require('../dist/books/Controllers/LibraryController');
@@ -25,11 +21,7 @@ const { InvalidOperationError } = require('../dist/Common/Http/Errors');
 test('frontend to Express HTTP contracts (service doubles; not a real DB integration test)', async t => {
   const nativeFetch = global.fetch;
   const key = randomBytes(32).toString('hex');
-  const password = randomBytes(16).toString('hex');
-  const user = { id: 1, name: 'Fixture', email: 'reader@example.invalid', createdAt: new Date().toISOString(), passwordHash: bcrypt.hashSync(password, 4) };
-  let query;
-  const db = { query: async (sql, params) => { query = { sql, params }; return { rows: params[0] === user.email ? [user] : [] }; } };
-  const auth = new AuthService(db, { get: name => name === 'Jwt:Key' ? key : undefined }, { isVerified: async () => false });
+  const user = { id: 1, name: 'Fixture', email: 'reader@example.invalid', createdAt: new Date().toISOString() };
   const token = jwt.sign({ sub: '1' }, key, { expiresIn: '1h' });
   const { authenticate, authorize } = createAuthentication(key);
   const providerBook = { title: 'Fixture book', author: 'Writer', publisher: 'Publisher', isbn13: '9780000000001', cover: '', totalPages: 0 };
@@ -73,15 +65,11 @@ test('frontend to Express HTTP contracts (service doubles; not a real DB integra
     getNearbyReviews: async (id, query, take) => { ids.push(id); assert.equal(query.currentPage, 20); assert.equal(take, 5); return [review]; },
     getMyReviews: async id => { ids.push(id); return [{ ...review, bookTitle: providerBook.title, cover: '' }]; },
   };
-  const mailCalls = [];
-  const mail = { codeTtlSeconds: 300, sendCode: async email => { mailCalls.push(['send', email]); }, verify: async (email, code) => { mailCalls.push(['verify', email, code]); } };
   const store = new OAuthStateStore();
   const oauthAuth = { loginById: async id => { assert.equal(id, 1); return { user, accessToken: token }; } };
   const google = { isConfigured: true, redirectUri: 'http://localhost/api/auth/oauth/google/callback', isAllowedRedirectUri: uri => uri === 'http://localhost/', buildAuthorizationUrl: state => `https://accounts.google.com/o/oauth2/v2/auth?state=${state}` };
   const app = express();
   app.use(cors()); app.use(express.json()); app.use(authenticate);
-  app.use('/api/auth', AuthController(auth));
-  app.use('/api/auth/email', EmailVerificationController(mail));
   app.use('/api/auth/oauth', OAuthController(oauthAuth, google, store));
   app.use('/api/library', LibraryController(bookService));
   app.use('/api/mybooks', MyBookController(myBooks, authorize));
@@ -94,20 +82,6 @@ test('frontend to Express HTTP contracts (service doubles; not a real DB integra
   const api = createApi(token, () => {});
   const publicApi = createApi(undefined, () => {});
   try {
-    await t.test('login normalization reaches real AuthService; JWT and response contract remain valid', async () => {
-      const result = await publicApi.login({ email: '  Reader@Example.invalid  ', password });
-      assert.equal(result.user.id, 1);
-      assert.equal(jwt.verify(result.accessToken, key).sub, '1');
-      assert.deepEqual(query.params, [user.email]);
-      assert.ok(query.sql.includes('LOWER("Email")'));
-    });
-    await t.test('invalid password is rejected by real AuthService', async () => {
-      await assert.rejects(publicApi.login({ email: user.email, password: 'incorrect-fixture' }), { message: '이메일 또는 비밀번호가 올바르지 않습니다.' });
-    });
-    await t.test('send-code and verify endpoints receive frontend DTOs', async () => {
-      await publicApi.sendCode(user.email); await publicApi.verifyEmail(user.email, '123456');
-      assert.deepEqual(mailCalls, [['send', user.email], ['verify', user.email, '123456']]);
-    });
     await t.test('search DTO, empty results, lookup success/no-result, encoded keyword', async () => {
       assert.deepEqual(await api.search('한글 & 제목'), [providerBook]);
       assert.deepEqual(searchRequest, { keyword: '한글 & 제목', field: 'title', genres: [] });

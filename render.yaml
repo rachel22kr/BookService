@@ -29,10 +29,6 @@ services:
         sync: false
       - key: Nl__CertKey
         sync: false
-      - key: Resend__ApiKey
-        sync: false
-      - key: Resend__From
-        sync: false
       - key: Google__ClientId
         sync: false
       - key: Google__ClientSecret

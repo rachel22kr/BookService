@@ -7,13 +7,9 @@ import { createAuthentication } from "./Common/Http/Authentication";
 import { ModelBindingError, sendProblem } from "./Common/Http/ModelBinding";
 import { createDbContext, migrate } from "./Data/AppDbContext";
 import { AuthService } from "./auth/Services/AuthService";
-import { AuthController } from "./auth/Controllers/AuthController";
-import { EmailVerificationService } from "./auth/Services/EmailVerificationService";
-import { EmailVerificationController } from "./auth/Controllers/EmailVerificationController";
 import { GoogleOAuthService } from "./auth/Services/GoogleOAuthService";
 import { OAuthStateStore } from "./auth/Services/OAuthStateStore";
 import { OAuthController } from "./auth/Controllers/OAuthController";
-import { createEmailSender } from "./Common/Mail/EmailSender";
 import { BookService } from "./books/Services/BookService";
 import { BookRatingService } from "./books/Services/BookRatingService";
 import { BookRatingController } from "./books/Controllers/BookRatingController";
@@ -37,8 +33,7 @@ async function main() {
   const db = createDbContext(connectionString);
 
   // 2. 서비스 등록 (의존성 주입)
-  const emailVerificationService = new EmailVerificationService(db, createEmailSender(configuration));
-  const authService = new AuthService(db, configuration, emailVerificationService);
+  const authService = new AuthService(db, configuration);
   const googleOAuthService = new GoogleOAuthService(configuration);
   const oauthStateStore = new OAuthStateStore();
   const bookService = new BookService(db, configuration);
@@ -71,9 +66,7 @@ async function main() {
   app.use(express.json({ strict: false }));
   app.use(authenticate);
 
-  app.use("/api/auth/email", EmailVerificationController(emailVerificationService));
   app.use("/api/auth/oauth", OAuthController(authService, googleOAuthService, oauthStateStore));
-  app.use("/api/auth", AuthController(authService));
   app.use("/api/library/books", BookRegistrationController(bookRegistrationService, authorize));
   app.use("/api/library", LibraryController(bookService));
   app.use("/api/mybooks", MyBookController(myBookService, authorize));

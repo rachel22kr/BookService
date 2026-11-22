@@ -127,35 +127,9 @@ interface ReactionSummaryDto { reviewId: number; likeCount: number; empathyCount
 
 ## 3. 인증 API
 
-### 3.1 이메일 인증 → 회원가입 흐름
+### 3.1 이메일 로그인 (제거됨)
 
-```
-POST /api/auth/email/send-code  →  (메일로 6자리 코드)  →  POST /api/auth/email/verify  →  POST /api/auth/register
-```
-
-| Method | Path | 인증 | 요청 | 응답 |
-| --- | --- | --- | --- | --- |
-| POST | `/api/auth/email/send-code` | - | `{ email }` | `200 { message, expiresInSeconds: 300 }` |
-| POST | `/api/auth/email/verify` | - | `{ email, code }` | `200 { message }` |
-| POST | `/api/auth/register` | - | `{ name, email, password, passwordConfirm }` | `200 AuthResponse` |
-| POST | `/api/auth/login` | - | `{ email, password }` | `200 AuthResponse` |
-
-규칙
-- 이메일은 앞뒤 공백 제거 후 소문자로 정규화한다.
-- 인증코드: 6자리 숫자, **5분** 유효, **5회** 틀리면 무효, 재발송은 **60초**에 한 번.
-- 인증 완료 후 **30분 안에** 회원가입해야 한다. 가입하면 인증 기록은 소모된다.
-- 회원가입 성공 시 바로 로그인 상태가 된다 (`AuthResponse` 반환).
-
-주요 오류
-
-| API | 코드 | message |
-| --- | --- | --- |
-| send-code | 400 | 올바른 이메일 형식이 아닙니다. / 이미 가입된 이메일입니다. |
-| send-code | 429 | `N초 후에 다시 요청해주세요.` |
-| send-code | 502 | 인증 메일을 보내지 못했습니다… (메일 서비스 오류. 원인은 서버 로그 `[메일 발송 실패]`) |
-| verify | 400 | 인증코드가 만료되었거나 존재하지 않습니다… / 인증 시도 횟수를 초과했습니다… / 남은 횟수 안내 |
-| register | 400 | 비밀번호 확인이 일치하지 않습니다. / 이미 가입된 이메일입니다. / 이메일 인증이 필요합니다… |
-| login | 401 | 이메일 또는 비밀번호가 올바르지 않습니다. |
+이메일·비밀번호 로그인(`/api/auth/login`, `/api/auth/register`)과 이메일 인증(`/api/auth/email/*`)은 2026-11에 제거했다. 로그인은 아래 Google 로그인만 지원한다.
 
 ### 3.2 Google 로그인 (웹 리디렉트)
 

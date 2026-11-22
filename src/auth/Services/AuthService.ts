@@ -1,79 +1,26 @@
-import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { AppDbContext, USER_COLUMNS } from "../../Data/AppDbContext";
 import { User } from "../../Data/Entities/User";
 import { IConfiguration } from "../../Common/Configuration";
 import { asciiBytes } from "../../Common/Http/Authentication";
-import {
-  BadHttpRequestError,
-  InvalidOperationError,
-  UnauthorizedAccessError,
-} from "../../Common/Http/Errors";
+import { UnauthorizedAccessError } from "../../Common/Http/Errors";
 import { AuthResponse } from "../Dtos/Auth/AuthResponse";
-import { LoginDto } from "../Dtos/Auth/LoginDto";
-import { SignupDto } from "../Dtos/Auth/SignupDto";
 import { IAuthService } from "./IAuthService";
-import { EmailVerificationService, normalizeEmail } from "./EmailVerificationService";
 import { SocialProfile } from "./GoogleOAuthService";
 
+// 이메일 비교용: 앞뒤 공백 제거 + 소문자 (IX_Users_Email = LOWER("Email")와 같은 기준)
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+// 로그인은 Google 로그인만 지원한다 (이메일·비밀번호 로그인과 이메일 인증 가입은 2026-11 제거)
 // PostgreSQL unique_violation. Users.Email(IX_Users_Email), UserLogins(Provider, ProviderUserId) 충돌
 function isUniqueViolation(err: unknown): boolean {
   return !!err && typeof err === "object" && (err as { code?: string }).code === "23505";
 }
 
 export class AuthService implements IAuthService {
-  constructor(
-    private readonly db: AppDbContext,
-    private readonly config: IConfiguration,
-    private readonly emailVerification: EmailVerificationService
-  ) {}
-
-  async register(dto: SignupDto): Promise<AuthResponse> {
-    if (dto.password !== dto.passwordConfirm)
-      throw new BadHttpRequestError("비밀번호 확인이 일치하지 않습니다.");
-
-    const email = normalizeEmail(dto.email);
-
-    // 이메일은 입력한 대소문자 그대로 저장하고, 비교만 대소문자 구분 없이 함 (IX_Users_Email = LOWER("Email"))
-    const existing = await this.db.query(`SELECT 1 FROM "Users" WHERE LOWER("Email") = $1 LIMIT 1`, [email]);
-    if ((existing.rowCount ?? 0) > 0)
-      throw new InvalidOperationError("이미 가입된 이메일입니다.");
-
-    if (!(await this.emailVerification.isVerified(email)))
-      throw new BadHttpRequestError("이메일 인증이 필요합니다. 인증코드를 받아 인증을 완료해주세요.");
-
-    let user: User;
-    try {
-      const result = await this.db.query<User>(
-        `INSERT INTO "Users" ("Name", "Email", "PasswordHash", "EmailVerified", "CreatedAt")
-         VALUES ($1, $2, $3, TRUE, $4)
-         RETURNING ${USER_COLUMNS}`,
-        [dto.name, dto.email.trim(), bcrypt.hashSync(dto.password, 10), new Date()]
-      );
-      user = result.rows[0];
-    } catch (err) {
-      // 위 중복 검사와 INSERT 사이에 같은 이메일로 동시 가입된 경우 (IX_Users_Email)
-      if (isUniqueViolation(err)) throw new InvalidOperationError("이미 가입된 이메일입니다.");
-      throw err;
-    }
-    await this.emailVerification.consume(email);
-
-    return this.buildAuthResponse(user);
-  }
-
-  async login(dto: LoginDto): Promise<AuthResponse> {
-    const result = await this.db.query<User>(
-      `SELECT ${USER_COLUMNS} FROM "Users" WHERE LOWER("Email") = $1 LIMIT 1`,
-      [normalizeEmail(dto.email)]
-    );
-    const user = result.rows[0];
-
-    // 소셜 전용 계정(비밀번호 없음)도 같은 메시지로 거절
-    if (!user || !user.passwordHash || !bcrypt.compareSync(dto.password, user.passwordHash))
-      throw new UnauthorizedAccessError("이메일 또는 비밀번호가 올바르지 않습니다.");
-
-    return this.buildAuthResponse(user);
-  }
+  constructor(private readonly db: AppDbContext, private readonly config: IConfiguration) {}
 
   // 소셜 로그인: 연결된 계정 → 같은 이메일 계정에 연결 → 신규 가입 순서
   async findOrCreateSocialUser(profile: SocialProfile, retried = false): Promise<number> {
