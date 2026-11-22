@@ -968,3 +968,13 @@ html, .review-list-scroll, .search-genre-options, .reading-textarea { scrollbar-
   .monthly-cover { width:52px; height:75px; }
   .monthly-detail { display:none; }
 }
+
+/* 책 상세: 표지·정보 오른쪽 빈 공간에 책 소개 */
+.preview-information > div:not(.reader-cover-stack) { flex:0 1 260px; }
+.preview-description { flex:1 1 280px; min-width:0; padding-left:28px; border-left:1px solid var(--line); }
+.preview-description h2 { margin:0 0 10px; font-size:14px; color:var(--accent); }
+.preview-description p { margin:0; font-size:14px; line-height:1.75; color:var(--text); white-space:pre-line; overflow-wrap:anywhere; }
+@media (max-width: 900px) {
+  .preview-information { flex-wrap:wrap; }
+  .preview-description { flex-basis:100%; padding:16px 0 0; border-left:0; border-top:1px solid var(--line); }
+}

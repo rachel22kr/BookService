@@ -21,6 +21,7 @@ function escapeDataString(value: string): string {
 
 const KAKAO = "카카오 도서 검색";
 const SEOJI = "국립중앙도서관 서지정보";
+const DATA4LIBRARY = "도서관 정보나루";
 
 // ISBN-10 → ISBN-13 (978 접두 + 체크 숫자 재계산)
 function toIsbn13(isbn10: string): string {
@@ -50,6 +51,18 @@ function fromKakao(doc: KakaoBookDocument): BookSearchResultDto {
     category: "",
     genre: "",
   };
+}
+
+// 카카오 책 소개는 약 250자에서 문장 중간에 잘려 오므로 마지막으로 끝난 문장까지만 쓴다.
+// 끝난 문장이 너무 짧으면(앞부분만 남는 경우) 잘린 곳에 "…"을 붙여 그대로 쓴다.
+export function trimDescription(text: string | undefined): string {
+  const value = (text ?? "").replace(/\s+/g, " ").trim();
+  if (!value) return "";
+  if (/[.!?。」”"']$/.test(value)) return value;
+  const ends = [...value.matchAll(/(?:다|요|죠|까)?[.!?。](?=[\s"”’'」』)]|$)["”’'」』)]*/g)];
+  const last = ends.length ? ends[ends.length - 1] : null;
+  const cut = last ? last.index! + last[0].length : 0;
+  return cut >= value.length * 0.4 ? value.slice(0, cut).trim() : `${value}…`;
 }
 
 // 국립중앙도서관 서지정보 → 우리 DTO (페이지 수·KDC 분류 제공)
@@ -143,7 +156,7 @@ export class BookService implements IBookService {
     if (!doc) return null;
 
     const book = fromKakao(doc);
-    return book.isbn13 === isbn13 ? book : null;
+    return book.isbn13 === isbn13 ? { ...book, description: trimDescription(doc.contents) } : null;
   }
 
   // 국립중앙도서관 ISBN 서지정보로 단건 조회 (페이지 수·KDC). 인증키가 없으면 null
@@ -194,7 +207,24 @@ export class BookService implements IBookService {
       totalPages: seoji?.totalPages ?? 0,
       category: seoji?.category ?? "",
       genre: seoji?.genre ?? "",
+      description: kakao?.description || (await this.lookupData4LibraryDescription(isbn13)),
     };
+  }
+
+  // 카카오에 책 소개가 없을 때만 정보나루 도서 상세에서 가져온다 (하루 호출 제한이 있어서). 실패·키 없음은 ""
+  private async lookupData4LibraryDescription(isbn13: string): Promise<string> {
+    const authKey = this.config.get("Data4Library:AuthKey");
+    if (isNullOrWhiteSpace(authKey)) return "";
+    const url = "http://data4library.kr/api/srchDtlList" +
+      `?authKey=${escapeDataString(authKey!)}&format=json&isbn13=${escapeDataString(isbn13)}`;
+    try {
+      const data = await fetchJsonWithRetry<{ response?: { detail?: { book?: { description?: string } }[] } } | null>(
+        DATA4LIBRARY, url, {}, { ...DEFAULT_RETRY_OPTIONS, timeoutMs: 5000, maxAttempts: 1 });
+      return (data?.response?.detail?.[0]?.book?.description ?? "").replace(/\s+/g, " ").trim();
+    } catch (ex) {
+      console.warn(`[${DATA4LIBRARY}] ${isbn13} 책 소개 조회 실패: ${ex instanceof Error ? ex.message : String(ex)}`);
+      return "";
+    }
   }
 
   private kakaoHeaders(): RequestInit {
