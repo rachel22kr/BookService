@@ -25,6 +25,23 @@ const REVIEW_ORDERS = [
   ['pageAsc', '페이지 오름차순'], ['pageDesc', '페이지 내림차순'], ['newest', '최신순'], ['likes', '좋아요순'],
 ];
 
+// 제목과 진행률 사이 빈 공간에 넣는 책 소개. 길면 4줄까지만 보이고 "더보기"로 펼침
+function ReaderDescription({ loading, text }) {
+  const [expanded, setExpanded] = useState(false);
+  const [overflowing, setOverflowing] = useState(false);
+  const body = useRef(null);
+  useLayoutEffect(() => {
+    const element = body.current;
+    if (element) setOverflowing(element.scrollHeight > element.clientHeight + 1);
+  }, [text, loading]);
+  if (!loading && !text) return null;
+  return <section className="reader-description" aria-label="책 소개">
+    <p ref={body} className={expanded ? 'is-expanded' : undefined}>{loading ? '책 소개를 불러오는 중이에요…' : text}</p>
+    {!loading && (overflowing || expanded) && <button type="button" className="text-link reader-description-toggle"
+      aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? '접기' : '더보기'}</button>}
+  </section>;
+}
+
 export default function Reader({ api, userId, book, setBook, refresh, notify, back, backLabel = '← 책장으로' }) {
   const rating = useBookRating(api, book.bookId);
   const warningPreferenceKey = `bookmarked.skipSpoilerWarning.${userId}`;
@@ -58,6 +75,11 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
   const status = statusOf(book);
   const completed = status === 'Completed';
   const reviews = useResource(signal => api.readingReviews(book, signal), [api, book.bookId, book.currentPage, completed, revision]);
+  // 책 소개는 책장 데이터에 없어서 ISBN 단건 조회로 가져온다. 실패해도 화면은 그대로 쓸 수 있게 조용히 넘어감
+  const isbn13 = book.isbn13?.trim();
+  const description = useResource(signal => isbn13 && api.lookup
+    ? api.lookup(isbn13, signal).then(info => info?.description || '').catch(() => '')
+    : Promise.resolve(''), [api, isbn13]);
   const spoilers = useResource(signal => completed ? Promise.resolve([]) : api.spoilerPreviews(book.bookId, signal),
     [api, book.bookId, book.currentPage, completed, revision]);
   const editing = useReviewEditing({ api, notify, onChanged: id => {
@@ -197,6 +219,7 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
             </div>}
           </div>}
         </div>}
+        <ReaderDescription loading={description.loading} text={description.data} />
         <div className="reader-progress">
           <div className="reader-progress-label">
             <span>{progress.current ?? '?'} / {progress.total ?? '?'} 페이지</span>
