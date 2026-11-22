@@ -99,6 +99,9 @@ export const swaggerDocument = {
         responses: ok(ref("MyBookDto")),
       },
     },
+    "/api/library/popularity": {
+      get: { tags: ["Library"], description: "ISBN별 책장에 담은 독자 수·하트 수 (isbn=쉼표 구분, 최대 50권)", parameters: [strQuery("isbn", true)], responses: ok({ type: "object" }) },
+    },
     "/api/monthly": {
       get: { tags: ["Monthly"], description: "지난달 도서관 인기 대출 도서 순위 (도서관 정보나루, 최대 50권)", responses: ok(ref("MonthlyBooksDto")) },
     },

@@ -16,8 +16,9 @@ const SEARCH_FIELDS = {
   author: { label: '저자', inputLabel: '저자 이름', placeholder: '저자 이름을 입력하세요' },
   publisher: { label: '출판사', inputLabel: '출판사 이름', placeholder: '출판사 이름을 입력하세요' },
 };
-const SEARCH_ORDERS = [['accuracy', '정확도순'], ['latest', '최신 출판순'], ['rating', '별점순']];
-const BROWSE_ORDERS = [['accuracy', '인기순'], ['rating', '별점순']];
+const POPULARITY_ORDERS = [['shelfCount', '책장에 많이 담은 순'], ['likeCount', '하트 많은 순']];
+const SEARCH_ORDERS = [['accuracy', '정확도순'], ['latest', '최신 출판순'], ...POPULARITY_ORDERS, ['rating', '별점순']];
+const BROWSE_ORDERS = [['accuracy', '인기순'], ...POPULARITY_ORDERS, ['rating', '별점순']];
 
 function fitGenrePanel(menu) {
   if (!menu?.open) return;
@@ -56,9 +57,16 @@ export default function Search({ api, revision, notify, refresh, authenticated =
     return isbns.length && api.ratingsByIsbn ? api.ratingsByIsbn(isbns, signal) : Promise.resolve({});
   }, [api, state.data, revision]);
   const ratingOf = book => averages.data?.[book.isbn13?.trim()];
+  // 책장에 많이 담은 순·하트 많은 순: 우리 서비스 독자 수 기준. 같으면 원래 순서 유지
+  const byPopularity = order === 'shelfCount' || order === 'likeCount';
+  const popularity = useResource(signal => {
+    const isbns = [...new Set(state.data.map(book => book.isbn13?.trim()).filter(Boolean))];
+    return byPopularity && isbns.length && api.popularityByIsbn ? api.popularityByIsbn(isbns, signal) : Promise.resolve({});
+  }, [api, state.data, revision, byPopularity]);
+  const countOf = book => popularity.data?.[book.isbn13?.trim()]?.[order] ?? 0;
   const books = order === 'rating'
     ? [...state.data].sort((a, b) => compareRatings(ratingOf(a), ratingOf(b)))
-    : state.data;
+    : byPopularity ? [...state.data].sort((a, b) => countOf(b) - countOf(a)) : state.data;
   const [adding, setAdding] = useState(null);
   const [addResults, setAddResults] = useState({});
   const [validation, setValidation] = useState('');
@@ -244,7 +252,7 @@ export default function Search({ api, revision, notify, refresh, authenticated =
         : '도서 탐색'}</span>
       {state.searched && <div className="book-list-controls">
         <OptionMenu label="도서 검색 결과 정렬" groupLabel="검색 결과 정렬 방식"
-          options={browsing ? BROWSE_ORDERS : SEARCH_ORDERS} value={order} onChange={changeOrder} widthLabel="최신 출판순" />
+          options={browsing ? BROWSE_ORDERS : SEARCH_ORDERS} value={order} onChange={changeOrder} widthLabel="책장에 많이 담은 순" />
         {!browsing && <details className="search-genre-menu" ref={genreMenu}
         onToggle={event => fitGenrePanel(event.currentTarget)}
         onKeyDown={event => {
@@ -275,6 +283,7 @@ export default function Search({ api, revision, notify, refresh, authenticated =
       </details>}</div>}
     </div>
     {order === 'rating' && averages.error && <Empty error onRetry={averages.retry}>평균 별점을 불러오지 못했어요.</Empty>}
+    {byPopularity && popularity.error && <Empty error onRetry={popularity.retry}>정렬에 필요한 정보를 불러오지 못했어요.</Empty>}
     <div className="book-grid search-results" role="region" aria-label="도서 검색 결과">{state.loading ? <Loading>검색 중이에요…</Loading> : state.error ? <Empty error onRetry={() => runSearch(submitted.current)}>{state.error}</Empty> :
       !state.searched ? <Empty>{input.inputLabel}을 입력해 검색해보세요.</Empty> : !books.length ? <Empty>{browsing ? '이 장르의 인기 도서를 찾지 못했어요.' : genres.length ? '선택한 장르에 맞는 결과가 없어요.' : '결과 없음'}</Empty> : books.map((book, index) => {
         const isbn13 = book.isbn13?.trim();
