@@ -24,18 +24,6 @@ export const swaggerDocument = {
   openapi: "3.0.1",
   info: { title: "MemoApp", version: "1.0" },
   paths: {
-    "/api/Auth/register": {
-      post: { tags: ["Auth"], requestBody: json(ref("SignupDto")), responses: ok(ref("AuthResponse")) },
-    },
-    "/api/Auth/login": {
-      post: { tags: ["Auth"], requestBody: json(ref("LoginDto")), responses: ok(ref("AuthResponse")) },
-    },
-    "/api/auth/email/send-code": {
-      post: { tags: ["Auth"], requestBody: json(ref("SendCodeDto")), responses: ok(ref("SendCodeResponse")) },
-    },
-    "/api/auth/email/verify": {
-      post: { tags: ["Auth"], requestBody: json(ref("VerifyCodeDto")), responses: ok(ref("MessageResponse")) },
-    },
     "/api/auth/oauth/google/start": {
       get: {
         tags: ["Auth"],
@@ -188,13 +176,7 @@ export const swaggerDocument = {
   },
   components: {
     schemas: {
-      SignupDto: { type: "object", properties: { name: str, email: str, password: str, passwordConfirm: str } },
-      LoginDto: { type: "object", properties: { email: str, password: str } },
-      SendCodeDto: { type: "object", properties: { email: str } },
-      VerifyCodeDto: { type: "object", properties: { email: str, code: str } },
       OAuthExchangeDto: { type: "object", properties: { code: str } },
-      MessageResponse: { type: "object", properties: { message: str } },
-      SendCodeResponse: { type: "object", properties: { message: str, expiresInSeconds: int } },
       UserDto: { type: "object", properties: { id: int, name: str, email: str, createdAt: date } },
       AuthResponse: { type: "object", properties: { user: ref("UserDto"), accessToken: str } },
       BookDto: { type: "object", properties: { id: int, title: str, author: str, totalPages: int, createdAt: date } },

@@ -4,7 +4,6 @@ import { configuration } from "../Common/Configuration";
 import { migrate, parseConnectionString } from "../Data/AppDbContext";
 import { migrations } from "../Migrations";
 import { AuthService } from "../auth/Services/AuthService";
-import { EmailVerificationService } from "../auth/Services/EmailVerificationService";
 import { runPreflight } from "./migrationPreflight";
 
 // 이관 리허설 (docs/db-auth-migration.md 7.2 [3])
@@ -159,26 +158,8 @@ async function rehearse(config: PoolConfig) {
     check(fkUser?.code === "23503", "없는 사용자로 책장 추가 거부 (FK)", fkUser?.code);
 
     console.log("\n== 6. 인증 코드");
-    const emailVerification = new EmailVerificationService(db, { send: async () => {} });
-    // 가입 테스트용: 인증 완료 상태로 간주
-    emailVerification.isVerified = async () => true;
-    const auth = new AuthService(db, configuration, emailVerification);
-    const login = await errorOf(() => auth.login({ email: "  BOB@Example.com ", password: PASSWORD }));
-    check(!login, "대소문자·공백 섞인 이메일로 로그인 (검증 V4)", login?.message);
-    const legacy = await errorOf(() => auth.login({ email: "legacy@x.com", password: PASSWORD }));
-    check(legacy?.name === "UnauthorizedAccessError", "옛 해시 계정은 500이 아니라 로그인 실패로 처리", legacy?.name);
-    const signups = await Promise.allSettled(
-      [0, 1, 2].map(() => auth.register({ name: "동시", email: "Race@X.com", password: PASSWORD, passwordConfirm: PASSWORD }))
-    );
-    const rejected = signups.filter((r): r is PromiseRejectedResult => r.status === "rejected");
-    check(
-      signups.length - rejected.length === 1 && rejected.every((r) => r.reason?.name === "InvalidOperationError"),
-      "같은 이메일 동시 가입: 1건만 성공, 나머지 '이미 가입된 이메일' (검증 V8)",
-      rejected.map((r) => r.reason?.name)
-    );
-    check((await count(db, `SELECT COUNT(*)::int AS n FROM "Users" WHERE "Email" = 'Race@X.com'`)) === 1, "입력한 대소문자 그대로 저장 (검증 V7)");
-    const dupCase = await errorOf(() => auth.register({ name: "x", email: "RACE@x.com", password: PASSWORD, passwordConfirm: PASSWORD }));
-    check(dupCase?.name === "InvalidOperationError", "대소문자만 바꾼 재가입 거부 (검증 V8)", dupCase?.name);
+    // 이메일·비밀번호 로그인과 이메일 가입은 제거되어 소셜 로그인만 확인
+    const auth = new AuthService(db, configuration);
     const profile = { provider: "google", providerUserId: "rehearsal-sub", email: "Social@X.com", name: "소셜", emailVerified: true };
     const socialIds = await Promise.all([0, 1, 2].map(() => auth.findOrCreateSocialUser(profile)));
     check(new Set(socialIds).size === 1, "같은 Google 계정 동시 로그인 → 같은 UserId", socialIds);
