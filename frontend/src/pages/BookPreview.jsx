@@ -52,6 +52,10 @@ function Preview({ book, reader, api, authenticated, revision, back, ...props })
           owned={false} blocked={shelf.loading || !!shelf.error} onAdded={setAdded} />
         {detailIsbn && <p className="shelf-note">책장에 담으면 진행률과 기존 한줄평 화면을 이용할 수 있어요.</p>}
       </div>
+      <section className="preview-description" aria-labelledby="preview-description-title">
+        <h2 id="preview-description-title">책 소개</h2>
+        <p>{details.loading ? '책 소개를 불러오는 중이에요…' : info.description || '등록된 책 소개가 없어요.'}</p>
+      </section>
     </div>
     {details.loading && <Loading>추가 책 정보를 불러오는 중이에요…</Loading>}
     {details.error && <Empty error onRetry={details.retry}>추가 책 정보를 불러오지 못했어요. {details.error}</Empty>}

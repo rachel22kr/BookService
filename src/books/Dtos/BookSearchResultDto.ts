@@ -8,4 +8,5 @@ export interface BookSearchResultDto {
   cover: string;        // 표지 이미지 URL
   category: string;     // 분류 원문 (예: "KDC 813.7"). 없으면 ""
   genre: string;        // 취향 분석용 장르 (예: "소설"). 없으면 ""
+  description?: string; // 책 소개. ISBN 단건 조회(/api/library/lookup)에서만 채움. 없으면 ""
 }
