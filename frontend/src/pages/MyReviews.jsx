@@ -2,6 +2,7 @@ import { Cover, Empty, Loading, Heading, formatDate, ReviewEditForm, ReviewOwner
 import { useResource } from '../useResource.js';
 import { useReviewEditing } from '../useReviewEditing.js';
 import ReviewReactions from '../components/ReviewReactions.jsx';
+import { BulkSelectBar, SelectCheckbox, useBulkSelection } from '../components/BulkSelect.jsx';
 import { dateParts, parseTimestamp, REVIEW_TIME_ZONE } from '../dates.js';
 import { useEffect, useState } from 'react';
 
@@ -49,9 +50,13 @@ export default function MyReviews({ api, revision, refresh, notify, openBook, ca
     editing.cancelEdit();
   }
 
+  // 지금 화면에 보이는 감상평(선택한 달 + 날짜 없음)만 전체 선택 대상
+  const visibleReviews = [...(month !== null && months.has(month) ? months.get(month) : []), ...(months.get(null) ?? [])];
+  const selection = useBulkSelection(loading || error ? [] : visibleReviews.map(({ review }) => review.id));
   function renderReviews(reviews) {
     return <div className="history-entries">{reviews.map(({ review, timestamp }) => <article className="my-review-card" key={review.id}>
-      <Cover className="review-cover" src={review.cover} title={review.bookTitle} />
+      <div className="bulk-cover"><Cover className="review-cover" src={review.cover} title={review.bookTitle} />
+        <SelectCheckbox selection={selection} id={review.id} label={`${review.bookTitle} ${review.page}p 감상평`} /></div>
       <div className="body">
         <button className="book-name title-link" onClick={() => openBook?.({ bookId: review.bookId, bookTitle: review.bookTitle, cover: review.cover })}>
           {review.bookTitle} · {review.page}p{review.isPrivate && <span className="review-privacy">비공개</span>}
@@ -82,6 +87,10 @@ export default function MyReviews({ api, revision, refresh, notify, openBook, ca
           </li>)}</ul>
         </aside>
         <div className="history-timeline">
+          <BulkSelectBar selection={selection} total={visibleReviews.length} actionLabel="삭제" doneLabel="삭제했어요."
+            confirmTitle={count => `감상평 ${count}개를 삭제할까요?`} pendingLabel="삭제 중…"
+            confirmMessage="삭제한 감상평은 되돌릴 수 없어요."
+            remove={id => api.deleteReview(id)} notify={notify} refresh={refresh} />
           {month !== null && <section className="history-month">
             <div className="history-month-nav" role="group" aria-label="감상 기록 월 이동">
               <button type="button" aria-label="이전 달" disabled={month === earliest} onClick={() => moveMonth(-1)}><span aria-hidden="true">‹</span></button>

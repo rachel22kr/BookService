@@ -1002,3 +1002,12 @@ html, .review-list-scroll, .search-genre-options, .reading-textarea { scrollbar-
   .reader-left > .private-book-memo { flex:1 0 auto; }
   .reader-main > .section-card:first-child { flex:1 0 auto; }
 }
+
+/* 여러 개 선택해서 지우기 (내 책장, 읽고 싶은 책, 감상 기록) */
+.bulk-cover { position:relative; flex:none; align-self:flex-start; }
+.bulk-cover > .bulk-select-box { position:absolute; top:4px; right:4px; z-index:2; margin:0; }
+.bulk-select-box { width:16px; height:16px; accent-color:var(--accent); cursor:pointer; background:#fff; border-radius:3px; box-shadow:0 0 0 2px #ffffffcc; }
+.bulk-select-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:36px; margin:8px 0; padding:0 12px; }
+.bulk-select-all { display:inline-flex; align-items:center; gap:8px; font-size:13px; color:var(--muted); cursor:pointer; user-select:none; }
+.bulk-select-all .bulk-select-box { box-shadow:none; }
+.history-timeline > .bulk-select-bar { padding:0; margin-top:0; }
