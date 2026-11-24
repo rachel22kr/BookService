@@ -90,9 +90,7 @@ export default function BookRating({ api, bookId, rating, canRate = false, notif
     </div>
     {showGuide && <ConfirmationDialog title="별점을 남기려면" cancel={() => setShowGuide(false)}
       confirm={() => setShowGuide(false)} confirmLabel="확인" hideCancel>
-      <span className="rating-guide-message">내 책장에 책을 추가한 뒤,{' '}<br />
-        <span className="rating-guide-phrase">읽은 페이지를 저장하면</span>{' '}<span className="rating-guide-phrase">별점을 남길 수 있어요.</span>
-      </span>
+      내 책장에 책을 추가한 뒤, 읽은 페이지를 저장하면 별점을 남길 수 있어요.
     </ConfirmationDialog>}
   </div>;
 }

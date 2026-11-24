@@ -17,8 +17,9 @@ export default function Shelf({ api, revision, refresh, notify, openBook, search
   useEffect(() => { if (cache) cache.tab = tab; }, [cache, tab]);
   const shown = books.filter(book => tab === 'all' || statusOf(book) === tab);
   const [editing, setEditing] = useState(false);
-  const canEdit = tab === 'liked' ? likes.data.length > 0 : shown.length > 0;
-  const selection = useBulkSelection(!editing || tab === 'liked' || loading || error ? [] : shown.map(book => book.bookId));
+  const isLiked = tab === 'liked';
+  const editableBooks = isLiked ? likes.data : shown;
+  const selection = useBulkSelection(editing ? editableBooks.map(book => book.bookId) : []);
   function changeTab(nextTab) {
     if (nextTab === tab) return;
     selection.clear();
@@ -42,25 +43,31 @@ export default function Shelf({ api, revision, refresh, notify, openBook, search
     </HelpHeading>
     <div className="page-desc">읽고 있는 책과 다음에 읽을 책을 모아보세요.</div>
     <div className="shelf-toolbar">
-      {(editing || canEdit) && <button type="button" className="btn-secondary btn-sm"
-        disabled={removing !== null} onClick={() => { selection.clear(); setEditing(!editing); }}>
+      {(editing || editableBooks.length > 0) && <button type="button" className="list-edit-button" data-active={editing} disabled={removing !== null}
+        onClick={() => { selection.clear(); setEditing(!editing); }}>
         {editing ? '편집 완료' : '편집'}
       </button>}
       {searchBooks && <button type="button" className="btn-primary btn-sm" onClick={searchBooks}>+ 책 추가</button>}
     </div>
-    <div className="shelf-tabs" role="tablist" aria-label="독서 상태">{[['all', '전체'], ...Object.entries(READING_STATUS_LABELS), ['liked', '읽고 싶은 책']].map(([key, label]) => <button key={key} role="tab" aria-selected={tab === key} onClick={() => changeTab(key)}>{label} <span>{key === 'liked' ? likes.loading || likes.error ? '—' : likes.data.length : loading || error ? '—' : key === 'all' ? books.length : books.filter(book => statusOf(book) === key).length}</span></button>)}</div>
-    {editing && tab !== 'liked' && !loading && !error && <BulkSelectBar selection={selection} total={shown.length} actionLabel="제거" doneLabel="책장에서 제거했어요."
-      confirmTitle={count => `${count}권을 책장에서 제거할까요?`} pendingLabel="제거 중…"
-      confirmMessage="선택한 책의 읽은 페이지가 초기화됩니다. 남긴 한줄평은 유지됩니다."
-      remove={bookId => api.remove(bookId)} notify={notify} refresh={refresh} />}
-    {tab === 'liked' ? <LikedBooks likes={likes} editing={editing} api={api} refresh={refresh} notify={notify} openBook={openBook} /> : <div className="shelf-grid">{loading ? <Loading /> : error ? <Empty error onRetry={retry}>{error}</Empty> : !books.length ?
+    <div className="shelf-tab-row">
+      <div className="shelf-tabs" role="tablist" aria-label="독서 상태">{[['all', '전체'], ...Object.entries(READING_STATUS_LABELS), ['liked', '읽고 싶은 책']].map(([key, label]) => <button key={key} role="tab" aria-selected={tab === key} onClick={() => changeTab(key)}>{label} <span>{key === 'liked' ? likes.loading || likes.error ? '—' : likes.data.length : loading || error ? '—' : key === 'all' ? books.length : books.filter(book => statusOf(book) === key).length}</span></button>)}</div>
+      {editing && editableBooks.length > 0 && <div className="shelf-tab-actions">
+        <BulkSelectBar selectLast selection={selection} total={editableBooks.length}
+          actionLabel={isLiked ? '빼기' : '제거'} doneLabel={isLiked ? '읽고 싶은 책에서 뺐어요.' : '책장에서 제거했어요.'}
+          confirmTitle={count => isLiked ? `${count}권을 읽고 싶은 책에서 뺄까요?` : `${count}권을 책장에서 제거할까요?`}
+          pendingLabel={isLiked ? '빼는 중…' : '제거 중…'}
+          confirmMessage={isLiked ? '선택한 책의 하트가 취소됩니다. 내 책장에 담긴 책은 그대로 남아요.'
+            : '선택한 책의 읽은 페이지가 초기화됩니다. 남긴 한줄평은 유지됩니다.'}
+          remove={bookId => isLiked ? api.unlike(bookId) : api.remove(bookId)} notify={notify} refresh={refresh} />
+      </div>}
+    </div>
+    {isLiked ? <LikedBooks likes={likes} selection={editing ? selection : undefined} api={api} refresh={refresh} notify={notify} openBook={openBook} /> : <div className="shelf-grid">{loading ? <Loading /> : error ? <Empty error onRetry={retry}>{error}</Empty> : !books.length ?
       <Empty>아직 등록한 책이 없어요. 책 검색에서 추가해보세요.</Empty> : !shown.length ? <Empty>이 상태에 해당하는 책이 없어요.</Empty> : shown.map(book => {
         const { current, total, percent } = progressOf(book);
         const status = statusOf(book);
         return (
         <article key={book.bookId} className="shelf-card" onClick={() => openBook(book)}>
-          {editing && <SelectCheckbox selection={selection} id={book.bookId} label={book.title} />}
-          <div className="bulk-cover"><Cover className="book-cover" src={book.cover} title={book.title} /></div>
+          <Cover className="book-cover" src={book.cover} title={book.title} />
           <div className="book-info"><button className="book-open" onClick={e => { e.stopPropagation(); openBook(book); }}>
             <div className="book-title">{book.title}</div><div className="book-author">{book.author}</div></button>
             <div className="shelf-progress">
@@ -76,6 +83,7 @@ export default function Shelf({ api, revision, refresh, notify, openBook, search
               </div> : <p className="shelf-progress-text">{total === null ? '전체 페이지 정보 없음' : '진행률 계산 불가 · 현재 페이지 정보 없음'}</p>}
             </div>
             {editing && <div className="shelf-actions">
+              <SelectCheckbox selection={selection} id={book.bookId} label={book.title} />
               <button className="btn-danger btn-sm" disabled={removing !== null} onClick={e => { e.stopPropagation(); setConfirming(book); }}>제거</button>
             </div>}
           </div></article>);

@@ -1,3 +1,4 @@
+import { BEST_TABS } from "./monthly/Services/BestBookService";
 import { RECOMMENDATION_SORTS } from "./taste/Dtos/TasteDto";
 
 // Swashbuckle(AddSwaggerGen) 대체 - OpenAPI 문서
@@ -101,8 +102,48 @@ export const swaggerDocument = {
         responses: ok(ref("MyBookDto")),
       },
     },
+    "/api/memos/{bookId}": {
+      parameters: [bookIdPath],
+      get: {
+        tags: ["PrivateBookMemo"],
+        description: "로그인한 작성자의 도서별 메모 목록",
+        responses: { ...ok(arrayOf("PrivateBookMemoDto")), 401: { description: "로그인 필요" } },
+      },
+      post: {
+        tags: ["PrivateBookMemo"],
+        description: "내 책장에 담긴 책에 작성자 전용 메모 저장",
+        requestBody: { required: true, ...json({
+          type: "object", required: ["content"], properties: { content: str, page: { ...int, minimum: 1, nullable: true } },
+        }) },
+        responses: {
+          201: { description: "저장됨", ...json(ref("PrivateBookMemoDto")) },
+          400: { description: "입력값 오류" },
+          401: { description: "로그인 필요" },
+          403: { description: "내 책장에 없는 책" },
+        },
+      },
+    },
+    "/api/memos/{bookId}/{memoId}": {
+      delete: {
+        tags: ["PrivateBookMemo"],
+        parameters: [bookIdPath, { name: "memoId", in: "path", required: true, schema: int }],
+        responses: {
+          204: { description: "삭제됨" },
+          401: { description: "로그인 필요" },
+          404: { description: "내 메모를 찾을 수 없음" },
+        },
+      },
+    },
     "/api/library/popularity": {
       get: { tags: ["Library"], description: "ISBN별 책장에 담은 독자 수·하트 수 (isbn=쉼표 구분, 최대 50권)", parameters: [strQuery("isbn", true)], responses: ok({ type: "object" }) },
+    },
+    "/api/best": {
+      get: {
+        tags: ["Monthly"],
+        description: "통합 베스트 대출 순위 (도서관 정보나루, 최대 50권)",
+        parameters: [{ name: "tab", in: "query", schema: { type: "string", enum: BEST_TABS, default: "monthly" } }, strQuery("genre")],
+        responses: ok(ref("BestBooksDto")),
+      },
     },
     "/api/monthly": {
       get: { tags: ["Monthly"], description: "지난달 도서관 인기 대출 도서 순위 (도서관 정보나루, 최대 50권)", responses: ok(ref("MonthlyBooksDto")) },
@@ -188,12 +229,24 @@ export const swaggerDocument = {
   },
   components: {
     schemas: {
+      PrivateBookMemoDto: {
+        type: "object",
+        properties: { id: int, bookId: int, content: str, page: { ...int, nullable: true }, createdAt: date },
+      },
       MonthlyBooksDto: {
         type: "object",
         properties: {
           month: str,
-          books: { type: "array", items: { type: "object", properties: { rank: int, isbn13: str, title: str, author: str, publisher: str, cover: str, genre: str, loanCount: int } } },
+          books: arrayOf("RankedBookDto"),
         },
+      },
+      BestBooksDto: {
+        type: "object",
+        properties: { period: str, books: arrayOf("RankedBookDto") },
+      },
+      RankedBookDto: {
+        type: "object",
+        properties: { rank: int, isbn13: str, title: str, author: str, publisher: str, cover: str, genre: str, loanCount: int },
       },
       OAuthExchangeDto: { type: "object", properties: { code: str } },
       UserDto: { type: "object", properties: { id: int, name: str, email: str, createdAt: date } },

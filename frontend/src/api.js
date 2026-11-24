@@ -78,6 +78,11 @@ export function createApi(token, onExpired, isCurrent = () => true) {
       return request(`/api/library/search?${query.join('&')}`, { signal });
     },
     monthlyBooks: (signal) => request('/api/monthly', { signal }),
+    bestBooks: (tab, genre, signal) => {
+      const query = new URLSearchParams({ tab });
+      if (genre) query.set('genre', genre);
+      return request(`/api/best?${query}`, { signal });
+    },
     browse: (region, genre, signal) => request(`/api/library/browse?region=${encodeURIComponent(region)}&genre=${encodeURIComponent(genre)}`, { signal }),
     add: (isbn13) => request('/api/mybooks', { method: 'POST', body: { isbn13 } }),
     registerBook: (body) => request('/api/library/books', { method: 'POST', body }),

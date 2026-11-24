@@ -76,8 +76,14 @@ describe('bookshelf progress and supported actions', () => {
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.queryByRole('button', { name: '제거' })).toBeNull();
     await actor.click(await screen.findByRole('button', { name: '편집' }));
-    await actor.click(screen.getByRole('checkbox', { name: '다른 책 선택' }));
-    expect(screen.getByRole('button', { name: '선택 제거 (1)' })).toBeTruthy();
+    const all = screen.getByRole('checkbox', { name: '전체 선택' });
+    expect(all.closest('.shelf-tab-row').contains(screen.getByRole('tablist', { name: '독서 상태' }))).toBe(true);
+    const checkbox = screen.getByRole('checkbox', { name: '다른 책 선택' });
+    expect(checkbox.nextElementSibling.textContent).toBe('제거');
+    await actor.click(checkbox);
+    const removeSelected = screen.getByRole('button', { name: '선택 제거 (1)' });
+    expect(removeSelected.nextElementSibling.contains(all)).toBe(true);
+    expect(screen.queryByText(/개 선택됨/)).toBeNull();
     await actor.click(screen.getByRole('button', { name: '편집 완료' }));
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.queryByRole('button', { name: '제거' })).toBeNull();
