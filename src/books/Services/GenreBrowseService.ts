@@ -4,9 +4,9 @@ import { DEFAULT_RETRY_OPTIONS, fetchJsonWithRetry } from "../../Common/Http/Ext
 import { isNullOrWhiteSpace } from "../../Common/Validators/InputValidator";
 import { BookSearchResultDto } from "../Dtos/BookSearchResultDto";
 import {
-  BrowseGenre, BrowseRegion, browseQuery, cleanAuthors, cleanTitle, matchesBrowseGenre,
+  BrowseGenre, BrowseRegion, browseQuery, cleanAuthors, cleanTitle, hasTranslator, matchesBrowseGenre,
 } from "../BrowseGenres";
-import { genreFromKdc } from "../Genre";
+import { genreFromKdc, loanQueryForGenre } from "../Genre";
 
 const DATA4LIBRARY = "도서관 정보나루";
 const RESULT_LIMIT = 40;
@@ -17,6 +17,15 @@ const RETRY = { ...DEFAULT_RETRY_OPTIONS, timeoutMs: 10000, maxAttempts: 2 };
 const CACHE_MS = 12 * 60 * 60 * 1000; // 하루 호출 횟수 제한이 있어 12시간 동안 재사용
 const PERIOD_DAYS = 90;
 
+interface RankingOptions {
+  foreign?: boolean;
+  genre?: string;
+}
+
+export function isKoreanEdition(isbn: string): boolean {
+  return /^(97889|97911)\d{8}$/.test(isbn);
+}
+
 interface LoanItemDoc {
   bookname?: string;
   authors?: string;
@@ -25,7 +34,10 @@ interface LoanItemDoc {
   addition_symbol?: string;
   class_no?: string;
   bookImageURL?: string;
+  loan_count?: string | number;
 }
+
+type PopularGenreBook = BookSearchResultDto & { loanCount: number };
 
 interface LoanItemResponse {
   response?: {
@@ -38,7 +50,7 @@ function ymd(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
-function toResult(doc: LoanItemDoc): BookSearchResultDto {
+function toResult(doc: LoanItemDoc): PopularGenreBook {
   const classNo = (doc.class_no ?? "").trim();
   return {
     title: cleanTitle(doc.bookname),
@@ -49,20 +61,68 @@ function toResult(doc: LoanItemDoc): BookSearchResultDto {
     cover: doc.bookImageURL ?? "",
     category: classNo ? `KDC ${classNo}` : "",
     genre: genreFromKdc(classNo) ?? "",
+    loanCount: Number(doc.loan_count) || 0,
   };
 }
 
 // 국내/해외 + 장르별 최근 인기대출 도서 (도서관 정보나루)
 export class GenreBrowseService {
-  private readonly cache = new Map<string, { at: number; books: BookSearchResultDto[] }>();
+  private readonly cache = new Map<string, { at: number; books: PopularGenreBook[] }>();
+  private readonly pending = new Map<string, Promise<PopularGenreBook[]>>();
 
   constructor(private readonly config: IConfiguration, private readonly now: () => Date = () => new Date()) {}
 
   async popularBooks(genre: BrowseGenre, region: BrowseRegion): Promise<BookSearchResultDto[]> {
-    const key = `${region}|${genre.label}`;
-    const cached = this.cache.get(key);
-    if (cached && this.now().getTime() - cached.at < CACHE_MS) return cached.books;
+    const books = await this.getPopular(`${region}|${genre.label}`, browseQuery(genre, region),
+      doc => matchesBrowseGenre(genre, region, doc));
+    return books.map(({ loanCount, ...book }) => book);
+  }
 
+  async popularForGenres(genres: readonly string[]): Promise<PopularGenreBook[]> {
+    const requests = genres.flatMap(genre => {
+      const query = loanQueryForGenre(genre);
+      return query ? [this.getPopular(`recommendations|${genre}`, query, doc =>
+        !(doc.addition_symbol ?? "").trim().startsWith("7") && genreFromKdc(doc.class_no) === genre)] : [];
+    });
+    const results = await Promise.allSettled(requests);
+    const books = results.flatMap(result => result.status === "fulfilled" ? result.value : []);
+    const failure = results.find(result => result.status === "rejected");
+    if (!books.length && failure) throw failure.reason;
+    return books;
+  }
+
+  async rankedBooks(startDt: string, endDt: string, { foreign = false, genre }: RankingOptions = {}): Promise<PopularGenreBook[]> {
+    const key = `ranking|${startDt}|${endDt}|${foreign}|${genre ?? ""}`;
+    const query = {
+      startDt, endDt,
+      ...(genre ? loanQueryForGenre(genre) : {}),
+      ...(foreign ? { book_dvsn: "oversea" } : {}),
+    };
+    return this.getPopular(key, query, doc => {
+      if ((doc.addition_symbol ?? "").trim().startsWith("7")) return false;
+      if (genre && genreFromKdc(doc.class_no) !== genre) return false;
+      if (!foreign) return true;
+      const isbn = (doc.isbn13 ?? "").trim();
+      return /^(978|979)\d{10}$/.test(isbn) && !isKoreanEdition(isbn)
+        && !hasTranslator(doc.authors) && !/[가-힣]/.test(doc.bookname ?? "");
+    }, 50, genre ? PAGE_SIZE : 60);
+  }
+
+  private getPopular(key: string, query: Record<string, string>, matches: (doc: LoanItemDoc) => boolean, limit = RESULT_LIMIT, pageSize = PAGE_SIZE): Promise<PopularGenreBook[]> {
+    const cached = this.cache.get(key);
+    if (cached && this.now().getTime() - cached.at < CACHE_MS) return Promise.resolve(cached.books);
+    const pending = this.pending.get(key);
+    if (pending) return pending;
+
+    const request = this.fetchPopular(query, matches, limit, pageSize).then(books => {
+      this.cache.set(key, { at: this.now().getTime(), books });
+      return books;
+    }).finally(() => this.pending.delete(key));
+    this.pending.set(key, request);
+    return request;
+  }
+
+  private async fetchPopular(query: Record<string, string>, matches: (doc: LoanItemDoc) => boolean, limit: number, pageSize: number): Promise<PopularGenreBook[]> {
     const authKey = this.config.get("Data4Library:AuthKey");
     if (isNullOrWhiteSpace(authKey))
       throw new InvalidOperationError("도서관 정보나루 인증키가 설정되지 않았습니다. (환경변수 Data4Library__AuthKey 확인)");
@@ -74,25 +134,25 @@ export class GenreBrowseService {
     const base = {
       authKey: authKey!,
       format: "json",
-      pageSize: String(PAGE_SIZE),
+      pageSize: String(pageSize),
       startDt: ymd(start),
       endDt: ymd(end),
-      ...browseQuery(genre, region),
+      ...query,
     };
     const fetchPage = async (pageNo: number): Promise<LoanItemDoc[]> => {
       const params = new URLSearchParams({ ...base, pageNo: String(pageNo) });
       const data = await fetchJsonWithRetry<LoanItemResponse | null>(
-        DATA4LIBRARY, `http://data4library.kr/api/loanItemSrch?${params}`, {}, RETRY);
+        DATA4LIBRARY, `https://data4library.kr/api/loanItemSrch?${params}`, {}, RETRY);
       if (data?.response?.error) throw new InvalidOperationError(`${DATA4LIBRARY} 오류: ${data.response.error}`);
       return (data?.response?.docs ?? []).map(item => item.doc).filter(Boolean);
     };
 
     const seen = new Set<string>();
-    const books: BookSearchResultDto[] = [];
+    const books: PopularGenreBook[] = [];
     const collect = (docs: LoanItemDoc[]) => {
       for (const doc of docs) {
-        if (books.length >= RESULT_LIMIT) return;
-        if (!matchesBrowseGenre(genre, region, doc)) continue;
+        if (books.length >= limit) return;
+        if (!matches(doc)) continue;
         const book = toResult(doc);
         // 같은 책의 다른 판·권(ISBN만 다름)은 한 번만
         const sameBook = `${book.title}|${book.author}`;
@@ -104,13 +164,22 @@ export class GenreBrowseService {
 
     const first = await fetchPage(1);
     collect(first);
-    if (books.length < RESULT_LIMIT && first.length === PAGE_SIZE) {
-      const pageNumbers = Array.from({ length: MAX_PAGES - 1 }, (_, i) => i + 2);
-      // 뒤쪽 페이지 실패는 앞에서 모은 결과만으로 보여준다
-      const rest = await Promise.all(pageNumbers.map(n => fetchPage(n).catch(() => [] as LoanItemDoc[])));
-      for (const docs of rest) collect(docs);
+    if (books.length < limit && first.length >= pageSize) {
+      const pages = Array.from({ length: MAX_PAGES - 1 }, (_, i) => i + 2);
+      if (pageSize === PAGE_SIZE) {
+        const rest = await Promise.all(pages.map(page => fetchPage(page).catch(() => [] as LoanItemDoc[])));
+        for (const docs of rest) collect(docs);
+      } else {
+        for (const page of pages) {
+          const docs = await fetchPage(page).catch(error => {
+            if (!books.length) throw error;
+            return [];
+          });
+          collect(docs);
+          if (books.length >= limit || docs.length < pageSize) break;
+        }
+      }
     }
-    this.cache.set(key, { at: this.now().getTime(), books });
     return books;
   }
 }

@@ -63,20 +63,44 @@ describe('search and add books', () => {
   it('filters recommendations by a minimum rating independently of sorting', async () => {
     const books = [
       { ...book, bookId: 1, title: '낮은 평점', averageRating: 3, reasons: [] },
-      { ...book, bookId: 2, title: '높은 평점', averageRating: 4.5, reasons: [] },
-      { ...book, bookId: 3, title: '평가 없음', averageRating: null, reasons: [] },
+      { ...book, bookId: 2, isbn13: '9780000000002', title: '높은 평점', averageRating: 4.5, reasons: [] },
+      { ...book, bookId: 3, isbn13: '9780000000003', title: '평가 없음', averageRating: null, reasons: [] },
     ];
-    const { actor } = setup({ recommendations: vi.fn().mockResolvedValue(books) });
+    const recommendations = vi.fn(_signal => Promise.resolve(books));
+    recommendations.mockResolvedValueOnce(books).mockResolvedValueOnce([books[1], books[0], books[2]]);
+    const { actor } = setup({ recommendations });
     const area = within(screen.getByRole('region', { name: '추천 도서' }));
     const sort = await area.findByRole('button', { name: '추천 도서 정렬: 인기순' });
     const shown = () => area.getAllByRole('article').map(card => card.querySelector('.title-link').textContent);
     await actor.click(sort);
     await actor.click(within(area.getByRole('group', { name: '추천 도서 정렬' })).getByRole('button', { name: '별점순' }));
-    expect(shown()).toEqual(['높은 평점', '낮은 평점', '평가 없음']);
+    await waitFor(() => expect(shown()).toEqual(['높은 평점', '낮은 평점', '평가 없음']));
+    expect(recommendations).toHaveBeenLastCalledWith(expect.any(AbortSignal), 'averageRating', '');
     await actor.click(area.getByText('필터'));
     await actor.type(area.getByLabelText('평균 별점 (최소)'), '4');
     expect(shown()).toEqual(['높은 평점']);
     expect(sort.getAttribute('aria-label')).toBe('추천 도서 정렬: 별점순');
+  });
+
+  it('requests the chosen recommendation genre even when popular results start empty', async () => {
+    const recommendations = vi.fn(async (_signal, _sort, genre) =>
+      genre ? [{ ...book, bookId: null, genre, title: '장르별 인기 도서', reasons: [] }] : []);
+    const { actor } = setup({ recommendations });
+    const area = within(screen.getByRole('region', { name: '추천 도서' }));
+    await area.findByText('추천할 도서가 아직 없어요.');
+    await actor.click(area.getByText('필터'));
+    const reset = area.getByRole('button', { name: '초기화' });
+    expect(reset.disabled).toBe(true);
+    await actor.click(area.getByRole('button', { name: '추천 도서 장르: 전체 장르' }));
+    const genres = within(area.getByRole('group', { name: '추천 도서 장르' }));
+    expect(genres.getAllByRole('button').map(button => button.textContent)).toEqual([
+      '전체 장르', '총류', '철학·심리', '종교', '사회과학', '자연과학', '기술·공학', '예술',
+      '언어', '문학', '역사·지리', '시', '희곡', '소설', '에세이', '경제·경영',
+    ]);
+    await actor.click(genres.getByRole('button', { name: '자연과학' }));
+    expect(reset.disabled).toBe(false);
+    expect(await area.findByText('장르별 인기 도서')).toBeTruthy();
+    expect(recommendations).toHaveBeenLastCalledWith(expect.any(AbortSignal), 'popular', '자연과학');
   });
 
   it('searches by the selected field and applies genres to the last submitted keyword', async () => {

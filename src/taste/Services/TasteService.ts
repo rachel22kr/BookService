@@ -1,9 +1,11 @@
 import { AppDbContext } from "../../Data/AppDbContext";
-import { BadHttpRequestError } from "../../Common/Http/Errors";
+import { BadHttpRequestError, InvalidOperationError } from "../../Common/Http/Errors";
 import { BOOK_GENRES } from "../../books/Genre";
 import { AVERAGE_RATING_SQL } from "../../books/Services/BookRatingService";
+import { GenreBrowseService } from "../../books/Services/GenreBrowseService";
+import { MonthlyBookService } from "../../monthly/Services/MonthlyBookService";
 import {
-  GenreOptionDto, MAX_GENRE_LENGTH, MAX_PREFERRED_GENRES, RecommendationDto, TasteProfileDto,
+  GenreOptionDto, MAX_GENRE_LENGTH, MAX_PREFERRED_GENRES, RecommendationDto, RecommendationSort, TasteProfileDto,
 } from "../Dtos/TasteDto";
 import {
   buildVectors, GenreSignal, rankGenres, similarReaders, TASTE_WEIGHTS, topGenre,
@@ -38,7 +40,11 @@ type RecommendationCandidate = Omit<RecommendationDto, "score" | "reasons">;
 const popularityOf = (book: RecommendationCandidate) => book.shelfCount + book.likeCount;
 
 export class TasteService {
-  constructor(private readonly db: AppDbContext) {}
+  constructor(
+    private readonly db: AppDbContext,
+    private readonly monthlyBooks: Pick<MonthlyBookService, "getLatest">,
+    private readonly genreBooks: Pick<GenreBrowseService, "popularForGenres">,
+  ) {}
 
   async getGenreOptions(): Promise<GenreOptionDto[]> {
     const result = await this.db.query<GenreOptionDto>(
@@ -110,21 +116,29 @@ export class TasteService {
     return await this.getProfile(userId);
   }
 
-  async getRecommendations(userId: number, take: number): Promise<RecommendationDto[]> {
-    if (take <= 0) take = 10;
-    take = Math.min(take, 50);
+  async getRecommendations(userId: number, take: number, sort: RecommendationSort = "popular", genre = ""): Promise<RecommendationDto[]> {
+    const { rows: preferences } = await this.db.query<{ genre: string }>(
+      `SELECT "Genre" AS genre FROM "UserPreferredGenres" WHERE "UserId" = $1`, [userId],
+    );
+    const genres = genre ? [genre] : preferences.map(preference => preference.genre);
+    const statSort = sort === "shelfCount" || sort === "likeCount" ? sort : null;
+    const monthly = !genres.length && !statSort ? (await this.monthlyBooks.getLatest()).books.slice(0, 50) : null;
+    const genrePopularity = genres.length > 0 && sort === "popular";
+    const lending = genrePopularity ? await this.genreBooks.popularForGenres(genres).catch(error => {
+      console.warn("[추천 도서] 장르별 인기 도서를 불러오지 못했습니다.", error instanceof Error ? error.name : "");
+      return null;
+    }) : [];
+    const lendingIsbns = new Set(lending?.map(book => book.isbn13));
+    const sourceIsbns = monthly?.map(book => book.isbn13) ?? (lendingIsbns.size ? [...lendingIsbns] : null);
 
-    const [preferences, books] = await Promise.all([
-      this.db.query<{ genre: string }>(
-        `SELECT "Genre" AS genre FROM "UserPreferredGenres" WHERE "UserId" = $1`, [userId],
-      ).then(result => new Set(result.rows.map(row => row.genre))),
-      // 책장에 바로 추가할 수 있도록 ISBN13이 있는 책만 후보
-      this.db.query<RecommendationCandidate>(
-        `SELECT b."Id" AS "bookId", b."Title" AS title, b."Author" AS author, b."Publisher" AS publisher, b."Cover" AS cover,
+    const { rows: books } = await this.db.query<RecommendationCandidate & { excluded: boolean }>(
+      `SELECT b."Id" AS "bookId", b."Title" AS title, b."Author" AS author, b."Publisher" AS publisher, b."Cover" AS cover,
                 b."Isbn13" AS isbn13, b."TotalPages" AS "totalPages", b."Genre" AS genre,
                 COALESCE(shelf.count, 0)::int AS "shelfCount",
                 COALESCE(likes.count, 0)::int AS "likeCount",
-                COALESCE(reactions.count, 0)::int AS "reactionCount", ratings.average AS "averageRating"
+                COALESCE(reactions.count, 0)::int AS "reactionCount", ratings.average AS "averageRating",
+                (EXISTS (SELECT 1 FROM "UserBooks" ub WHERE ub."UserId" = $1 AND ub."BookId" = b."Id")
+                 OR EXISTS (SELECT 1 FROM "Reviews" r WHERE r."WriterId" = $1 AND r."BookId" = b."Id")) AS excluded
          FROM "Books" b
          LEFT JOIN (
            SELECT "BookId", COUNT(DISTINCT "UserId") AS count FROM "UserBooks" GROUP BY "BookId"
@@ -140,26 +154,58 @@ export class TasteService {
            SELECT "BookId", ${AVERAGE_RATING_SQL} AS average FROM "BookRatings" GROUP BY "BookId"
          ) ratings ON ratings."BookId" = b."Id"
          WHERE b."Isbn13" IS NOT NULL AND b."Isbn13" <> ''
-           AND NOT EXISTS (SELECT 1 FROM "UserBooks" ub WHERE ub."UserId" = $1 AND ub."BookId" = b."Id")
-           AND NOT EXISTS (SELECT 1 FROM "Reviews" r WHERE r."WriterId" = $1 AND r."BookId" = b."Id")`,
-        [userId],
-      ).then((r) => r.rows),
-    ]);
+           AND (($2::text[] IS NULL AND $3::text[] IS NULL)
+                OR b."Genre" = ANY($2) OR b."Isbn13" = ANY($3))`,
+      [userId, genres.length ? genres : null, sourceIsbns],
+    );
 
-    const matches = books.filter(book => book.genre !== null && preferences.has(book.genre));
-    const ranked = (matches.length ? matches : books).sort((a, b) =>
-      popularityOf(b) - popularityOf(a) || b.shelfCount - a.shelfCount || b.bookId - a.bookId);
-    const highestPopularity = ranked.length ? popularityOf(ranked[0]) : 0;
+    let candidates: (RecommendationCandidate & { monthlyRank?: number; loanCount?: number })[];
+    const byIsbn = new Map(books.map(book => [book.isbn13, book]));
+    if (monthly) {
+      candidates = monthly.flatMap(entry => {
+        const registered = byIsbn.get(entry.isbn13);
+        if (registered?.excluded) return [];
+        const { rank, loanCount, ...info } = entry;
+        const { excluded, ...book } = registered ?? {
+          ...info, bookId: null, totalPages: 0, shelfCount: 0, likeCount: 0, reactionCount: 0, averageRating: null, excluded: false,
+        };
+        return [{ ...book, genre: book.genre || entry.genre || null, monthlyRank: rank }];
+      });
+    } else {
+      candidates = books.filter(book => !lendingIsbns.has(book.isbn13) &&
+        (genrePopularity || !book.excluded) && (!statSort || genres.length > 0 || book[statSort] > 0))
+        .map(({ excluded, ...book }) => book);
+      for (const { loanCount, category, ...entry } of lending ?? []) {
+        const { excluded, ...book } = byIsbn.get(entry.isbn13) ?? {
+          ...entry, bookId: null, shelfCount: 0, likeCount: 0, reactionCount: 0, averageRating: null, excluded: false,
+        };
+        candidates.push({ ...book, genre: entry.genre, loanCount });
+      }
+      if (lending === null && !candidates.length)
+        throw new InvalidOperationError("선택한 장르의 인기 도서를 불러오지 못했어요. 잠시 후 다시 시도해주세요.");
+    }
 
-    return ranked.slice(0, take).map(candidate => {
-      const book = candidate;
+    candidates.sort((a, b) => {
+      if (genrePopularity && a.loanCount !== b.loanCount) return (b.loanCount ?? -1) - (a.loanCount ?? -1);
+      if (statSort && a[statSort] !== b[statSort]) return b[statSort] - a[statSort];
+      if (sort === "averageRating" && a.averageRating !== b.averageRating)
+        return (b.averageRating ?? -1) - (a.averageRating ?? -1);
+      if (monthly) return 0; // The monthly service already returns rank order.
+      return popularityOf(b) - popularityOf(a) || b.shelfCount - a.shelfCount || (b.bookId ?? 0) - (a.bookId ?? 0);
+    });
+    const highestPopularity = candidates.reduce((highest, book) => Math.max(highest, popularityOf(book)), 0);
+    const limit = take > 0 ? Math.min(take, 50) : 10;
+
+    return candidates.slice(0, limit).map(({ monthlyRank, loanCount, ...book }) => {
       const reasons: string[] = [];
-      if (matches.length) reasons.push(`선호 장르 '${book.genre}'`);
+      if (monthlyRank) reasons.push(`월간 인기 ${monthlyRank}위`);
+      if (genres.length && !genre) reasons.push(`선호 장르 '${book.genre}'`);
+      if (loanCount) reasons.push(`도서관에서 ${loanCount.toLocaleString("ko-KR")}회 대출된 책`);
       if (book.shelfCount > 0) reasons.push(`독자 ${book.shelfCount}명이 내 책장에 담은 책`);
       if (book.likeCount > 0) reasons.push(`독자 ${book.likeCount}명이 좋아요를 누른 책`);
       return {
         ...book,
-        score: highestPopularity ? Math.round(popularityOf(candidate) / highestPopularity * 1000) / 1000 : 0,
+        score: highestPopularity ? Math.round(popularityOf(book) / highestPopularity * 1000) / 1000 : 0,
         reasons,
       };
     });

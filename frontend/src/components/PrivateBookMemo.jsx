@@ -2,53 +2,24 @@ import { useState } from 'react';
 import { ScrollTextarea } from './ScrollThumb.jsx';
 import { Field } from './UI.jsx';
 import { DeleteConfirmation } from './ConfirmationDialog.jsx';
+import { memoBookKey, memoStorageKey, readMemo, readSavedMemos, removeSavedMemo, writeSavedMemos } from '../privateBookMemos.js';
 
 export default function PrivateBookMemo({ userId, isbn13, bookId, totalPages }) {
-  const bookKey = isbn13?.trim() || (bookId && `book-${bookId}`);
+  const bookKey = memoBookKey({ isbn13, bookId });
   if (!userId || !bookKey) return null;
-  const storageKey = `bookmarked.privateMemo.${userId}.${bookKey}`;
+  const storageKey = memoStorageKey(userId, bookKey);
   return <MemoEditor key={storageKey} storageKey={storageKey} totalPages={totalPages} />;
-}
-
-function readMemo(key, legacyKey) {
-  const stored = localStorage.getItem(key);
-  if (stored !== null) {
-    try {
-      const { content, page } = JSON.parse(stored) ?? {};
-      if (typeof content === 'string') return { content, page: Number.isSafeInteger(page) ? String(page) : '' };
-    } catch { /* Try the older text-only memo. */ }
-  }
-  const content = localStorage.getItem(legacyKey);
-  return content === null ? null : { content, page: '' };
-}
-
-function readSavedMemos(listKey, storageKey) {
-  const stored = localStorage.getItem(listKey);
-  if (stored !== null) {
-    try {
-      const entries = JSON.parse(stored);
-      if (Array.isArray(entries)) {
-        return entries.filter(entry => typeof entry?.content === 'string')
-          .map((entry, index) => ({ ...entry, id: entry.id ?? `legacy-${index}` }));
-      }
-    } catch { /* Try the older single saved memo. */ }
-  }
-  const previous = readMemo(`${storageKey}.saved.v2`, `${storageKey}.saved`);
-  return previous?.content.trim()
-    ? [{ id: 'legacy-0', content: previous.content, page: previous.page ? Number(previous.page) : null }]
-    : [];
 }
 
 function MemoEditor({ storageKey, totalPages }) {
   const draftKey = `${storageKey}.draft.v2`;
-  const listKey = `${storageKey}.saved.v3`;
   const empty = { content: '', page: '' };
   const [memo, setMemo] = useState(() => {
     try { return readMemo(draftKey, storageKey) ?? empty; }
     catch { return empty; }
   });
   const [savedMemos, setSavedMemos] = useState(() => {
-    try { return readSavedMemos(listKey, storageKey); }
+    try { return readSavedMemos(storageKey); }
     catch { return []; }
   });
   const [message, setMessage] = useState('');
@@ -60,18 +31,14 @@ function MemoEditor({ storageKey, totalPages }) {
     setMemo(previous => ({ ...previous, [key]: value }));
     setMessage('');
   }
-  function writeSavedMemos(updated) {
-    localStorage.setItem(listKey, JSON.stringify(updated));
-    localStorage.removeItem(`${storageKey}.saved.v2`);
-    localStorage.removeItem(`${storageKey}.saved`);
-    setSavedMemos(updated);
-  }
   function save(event) {
     event.preventDefault();
     if (!canSave) return;
     try {
       const id = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
-      writeSavedMemos([...readSavedMemos(listKey, storageKey), { ...entry, id }]);
+      const updated = [...readSavedMemos(storageKey), { ...entry, id }];
+      writeSavedMemos(storageKey, updated);
+      setSavedMemos(updated);
       localStorage.removeItem(draftKey);
       localStorage.removeItem(storageKey);
       setMemo(empty);
@@ -80,7 +47,7 @@ function MemoEditor({ storageKey, totalPages }) {
   }
   function removeMemo(id) {
     try {
-      writeSavedMemos(readSavedMemos(listKey, storageKey).filter(entry => entry.id !== id));
+      setSavedMemos(removeSavedMemo(storageKey, id));
       setMessage('');
     } catch { setMessage('이 브라우저에서 메모를 삭제할 수 없어요.'); }
   }

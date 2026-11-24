@@ -210,6 +210,7 @@ test('MyBookService adds a fourth active book and can reopen completed books', a
     id: index + 1, isbn13: `978000000000${index + 1}`, title: `Book ${index + 1}`, totalPages: index === 4 ? 0 : 100,
   }));
   const shelf = new Map();
+  const likes = new Set(['1:1', '2:1']);
   const client = {
     release() {},
     async query(sql, params) {
@@ -220,6 +221,10 @@ test('MyBookService adds a fourth active book and can reopen completed books', a
         const row = { id: bookId, userId, bookId, currentPage, addedAt, completedManually: false, activeStatusOverride: null };
         shelf.set(bookId, row);
         return { rows: [row] };
+      }
+      if (sql.startsWith('DELETE FROM "BookLikes"')) {
+        likes.delete(params.join(':'));
+        return { rows: [] };
       }
       if (sql.includes('FROM "UserBooks"') && !sql.includes('COUNT')) return { rows: [shelf.get(params[1])] };
       if (sql.includes('FROM "Books"')) return { rows: [books.find(book => book.id === params[0])] };
@@ -246,6 +251,7 @@ test('MyBookService adds a fourth active book and can reopen completed books', a
     assert.equal((await service.addBook(1, { isbn13: book.isbn13 })).status, 'NotStarted');
   }
   assert.equal(shelf.size, 5);
+  assert.deepEqual([...likes], ['2:1']);
   assert.equal((await service.updatePage(1, 1, { currentPage: 100 })).status, 'Completed');
   assert.equal((await service.updatePage(1, 1, { currentPage: 90 })).status, 'Reading');
   assert.equal((await service.setReadingStatus(1, 5, 'Completed')).status, 'Completed');

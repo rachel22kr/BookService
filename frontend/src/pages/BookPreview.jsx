@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Cover, Empty, Loading, Heading } from '../components/UI.jsx';
+import { Cover, Empty, Heading } from '../components/UI.jsx';
 import AddShelfButton from '../components/AddShelfButton.jsx';
 import BookLikeButton from '../components/BookLikeButton.jsx';
 import BookRating, { AverageBookRating, useBookRating } from '../components/BookRating.jsx';
@@ -26,6 +26,8 @@ function Preview({ book, reader, api, authenticated, revision, back, ...props })
   const info = details.loading || details.error ? book : details.data;
   const title = info.title || book.title || book.bookTitle || '책 정보';
   const pages = info.totalPages > 0 ? info.totalPages : book.totalPages;
+  const unknownDetail = details.loading ? '—' : '정보 없음';
+  const description = info.description || book.description;
   const genre = info.genre || book.genre;
   const detailIsbn = info.isbn13?.trim() || isbn;
   const ratingBookId = info.bookId || book.bookId;
@@ -58,7 +60,7 @@ function Preview({ book, reader, api, authenticated, revision, back, ...props })
   return <section className="book-preview">
     <button className="back-button" onClick={back}>← 이전 화면으로</button>
     <Heading title={title} />
-    <div className="reader-author">{info.author || book.author || '정보 없음'}</div>
+    <div className="reader-author">{info.author || book.author || unknownDetail}</div>
     <div className="reader-average-rating"><AverageBookRating rating={rating.averageRating} /></div>
     <div className="preview-information">
       <div className="reader-cover-stack">
@@ -68,26 +70,32 @@ function Preview({ book, reader, api, authenticated, revision, back, ...props })
       </div>
       <div>
         <dl className="preview-metadata">
-          <div><dt>출판사</dt><dd>{info.publisher || book.publisher || '정보 없음'}</dd></div>
-          <div><dt>전체 페이지</dt><dd>{pages > 0 ? `${pages}쪽` : '정보 없음'}</dd></div>
+          <div><dt>출판사</dt><dd>{info.publisher || book.publisher || unknownDetail}</dd></div>
+          <div><dt>전체 페이지</dt><dd>{pages > 0 ? `${pages}쪽` : unknownDetail}</dd></div>
           {genre && <div><dt>장르</dt><dd>{genre}</dd></div>}
-          <div><dt>ISBN</dt><dd>{detailIsbn || '정보 없음'}</dd></div>
+          <div><dt>ISBN</dt><dd>{detailIsbn || unknownDetail}</dd></div>
         </dl>
         <div className="preview-actions">
           <AddShelfButton {...props} api={api} authenticated={authenticated} book={{ isbn13: detailIsbn }}
             owned={false} blocked={shelf.loading || !!shelf.error} onAdded={setAdded} />
-          {detailIsbn && <BookLikeButton title={title} pressed={likedId !== undefined}
+          {detailIsbn && (!authenticated || (!shelf.loading && !shelf.error)) && <BookLikeButton title={title} pressed={likedId !== undefined}
             disabled={authenticated && (liking || likes.loading || !!likes.error)} onClick={toggleLike} />}
         </div>
         {detailIsbn && <p className="shelf-note">책장에 담으면 진행률과 기존 한줄평 화면을 이용할 수 있어요.</p>}
       </div>
       <section className="preview-description" aria-labelledby="preview-description-title">
         <h2 id="preview-description-title">책 소개</h2>
-        <p>{details.loading ? '책 소개를 불러오는 중이에요…' : info.description || '등록된 책 소개가 없어요.'}</p>
+        {description && <p>{description}</p>}
+        {details.loading && !description && <p className="preview-loading" role="status">
+          <span className="state-spinner" aria-hidden="true" />책 소개를 불러오는 중이에요…
+        </p>}
+        {!details.loading && !details.error && !description && <p>등록된 책 소개가 없어요.</p>}
+        {details.error && <div className="preview-lookup-error" role="alert">
+          <p>추가 책 정보를 불러오지 못했어요. {details.error}</p>
+          <button type="button" className="btn-secondary btn-sm" onClick={details.retry}>다시 시도</button>
+        </div>}
       </section>
     </div>
-    {details.loading && <Loading>추가 책 정보를 불러오는 중이에요…</Loading>}
-    {details.error && <Empty error onRetry={details.retry}>추가 책 정보를 불러오지 못했어요. {details.error}</Empty>}
     {shelf.error && <Empty error onRetry={shelf.retry}>{shelf.error}</Empty>}
     {!details.loading && !detailIsbn && <Empty>도서 식별 정보가 부족해 여기서 담을 수 없어요. 책 검색에서 찾아 담아주세요.</Empty>}
   </section>;

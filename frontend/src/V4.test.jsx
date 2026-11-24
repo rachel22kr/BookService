@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import App from './App.jsx';
 import { startGoogleLogin } from './oauth.js';
 import Home, { Recommendations } from './pages/Home.jsx';
+import Search from './pages/Search.jsx';
 import MyReviews from './pages/MyReviews.jsx';
 import Shelf from './pages/Shelf.jsx';
 import BookPreview from './pages/BookPreview.jsx';
@@ -28,6 +29,7 @@ it('guides the reader before progress and saves or cancels the selected half-sta
     saveBookRating: vi.fn().mockResolvedValue({ averageRating: 3.5, myRating: 3.5 }),
     removeBookRating: vi.fn().mockResolvedValue({ averageRating: 4.0, myRating: null }),
     updatePage: vi.fn().mockResolvedValue({ ...book, currentPage: 10 }),
+    likes: vi.fn().mockResolvedValue([]), like: vi.fn(),
   };
   function ReaderScreen() {
     const [activeBook, setBook] = useState(unread);
@@ -41,6 +43,8 @@ it('guides the reader before progress and saves or cancels the selected half-sta
   expect(author.textContent).toBe(book.author);
   expect(averageRow.textContent).toBe('');
   expect(screen.queryByText('별점 남기기')).toBeNull();
+  const heartName = `${book.title} 읽고 싶은 책에 담기`;
+  expect(screen.queryByRole('button', { name: heartName })).toBeNull();
   const half = within(stars).getByRole('button', { name: '3.5점' });
   await actor.hover(half);
   const fourthFill = stars.querySelectorAll('.rating-star-fill')[3];
@@ -53,6 +57,7 @@ it('guides the reader before progress and saves or cancels the selected half-sta
   await actor.clear(screen.getByLabelText('현재 읽고 있는 페이지'));
   await actor.type(screen.getByLabelText('현재 읽고 있는 페이지'), '10');
   await actor.click(screen.getByRole('button', { name: /진행도 저장/ }));
+  expect(screen.queryByRole('button', { name: heartName })).toBeNull();
   await actor.click(half);
   expect(api.saveBookRating).toHaveBeenCalledWith(book.bookId, 7);
   expect(averageRow.contains(await screen.findByText('평균 3.5'))).toBe(true);
@@ -163,23 +168,37 @@ it('keeps old memos, appends saved drafts in order, and deletes only the chosen 
 
 it('renders a public home without requesting protected resources or displaying sample books', async () => {
   const api = { shelf: vi.fn(), taste: vi.fn(), recommendations: vi.fn() };
-  const props = { ...callbacks(), api, authenticated: false, searchBooks: vi.fn(), showShelf: vi.fn() };
+  const props = { ...callbacks(), api, authenticated: false, searchBooks: vi.fn(), openShelfTab: vi.fn() };
   const actor = userEvent.setup(); render(<Home {...props} />);
   expect(screen.getByRole('heading', { name: /책을 찾고/ })).toBeTruthy();
   await actor.click(screen.getByRole('button', { name: '책 둘러보기 →' }));
   expect(props.searchBooks).toHaveBeenCalledOnce();
   expect(api.shelf).not.toHaveBeenCalled(); expect(api.taste).not.toHaveBeenCalled(); expect(api.recommendations).not.toHaveBeenCalled();
   expect(screen.queryByText('휴남동 서점')).toBeNull();
+  expect(screen.queryByRole('region', { name: '읽고 있는 책' })).toBeNull();
 });
 
-it('loads real reading progress and taste group, reasons, and counts on home', async () => {
+it('uses the same compact book list for home reading and recommendations', async () => {
   const api = { shelf: vi.fn().mockResolvedValue([book]), taste: vi.fn().mockResolvedValue(profile), recommendations: vi.fn().mockResolvedValue([suggestion]) };
-  render(<Home {...callbacks()} api={api} revision={0} authenticated searchBooks={vi.fn()} showShelf={vi.fn()} />);
+  const openShelfTab = vi.fn();
+  render(<Home {...callbacks()} api={api} revision={0} authenticated searchBooks={vi.fn()} openShelfTab={openShelfTab} />);
   const actor = userEvent.setup();
+  await actor.click(await screen.findByRole('button', { name: '내 책장 바로가기' }));
+  expect(openShelfTab).toHaveBeenCalledWith('Reading');
   await waitFor(() => expect(screen.queryByText("취향을 알아보는 중이에요…")).toBeNull());
-  expect(await screen.findByText('비슷한 독자가 읽은 책')).toBeTruthy();
-  expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('10');
-  expect(screen.getByRole('button', { name: '✓ 내 책장에 있음' }).disabled).toBe(true);
+  for (const label of ['읽고 있는 책', '추천 도서']) {
+    const carousel = within(await screen.findByRole('group', { name: label }));
+    expect(carousel.getByRole('button', { name: book.title })).toBeTruthy();
+    expect(carousel.getByText(book.author)).toBeTruthy();
+  }
+  expect(screen.queryByText('비슷한 독자가 읽은 책')).toBeNull();
+  const readingList = within(screen.getByRole('group', { name: '읽고 있는 책' }));
+  expect(readingList.getByRole('button', { name: book.title, description: '읽은 페이지 10쪽, 진행률 10%' })).toBeTruthy();
+  expect(readingList.getByText('10쪽')).toBeTruthy();
+  expect(readingList.getByText('10%')).toBeTruthy();
+  expect(readingList.queryByRole('button', { name: /다음 목록/ })).toBeNull();
+  expect(within(screen.getByRole('group', { name: '추천 도서' })).queryByText('10%')).toBeNull();
+  expect(screen.queryByRole('button', { name: '✓ 내 책장에 있음' })).toBeNull();
   const help = screen.getByRole('button', { name: '도서 추천 안내' });
   expect(help.getAttribute('aria-expanded')).toBe('false');
   expect(screen.queryByRole('button', { name: '내 취향' })).toBeNull();
@@ -187,13 +206,13 @@ it('loads real reading progress and taste group, reasons, and counts on home', a
   await actor.click(help);
   expect(help.getAttribute('aria-expanded')).toBe('true');
   const panel = document.getElementById(help.getAttribute('aria-controls'));
-  expect(within(panel).getByText(/마이페이지에서 고른 선호 장르의 인기 도서/)).toBeTruthy();
+  expect(within(panel).getByText(/마이페이지에서 선호 장르를 고르면/)).toBeTruthy();
   expect(within(panel).getByText('소설 취향 그룹')).toBeTruthy();
   expect(within(panel).getByText('비슷한 독자 3명')).toBeTruthy();
   await actor.keyboard('{Escape}');
   expect(help.getAttribute('aria-expanded')).toBe('false');
   expect(screen.queryByText('소설 취향 그룹')).toBeNull();
-  expect(screen.queryByText(/마이페이지에서 고른 선호 장르의 인기 도서/)).toBeNull();
+  expect(screen.queryByText(/마이페이지에서 선호 장르를 고르면/)).toBeNull();
 });
 
 const readingWithoutTotal = { ...book, bookId: 10, title: '쪽수 미등록 독서', totalPages: 0 };
@@ -204,58 +223,45 @@ const completedBook = { ...book, bookId: 13, title: '완독한 도서', currentP
 const nearlyFinished = { ...book, bookId: 16, title: '곧 완독할 도서', totalPages: 150, currentPage: 138 };
 
 it.each([
-  [[book, readingWithoutTotal, nearlyFinished], nearlyFinished, '완독까지 12p'],
-  [[completedBook, unreadWithoutTotal, unreadWithTotal, readingWithoutTotal, book], book, '완독까지 90p'],
-  [[unreadWithoutTotal, unreadWithTotal, readingWithoutTotal], readingWithoutTotal, '이어서 읽기'],
-  [[unreadWithoutTotal, unreadWithTotal], unreadWithTotal, '읽으러 가기'],
-  [[unreadWithoutTotal], unreadWithoutTotal, '읽으러 가기'],
-])('prioritizes the next shelf book (%#)', async (books, expectedBook, action) => {
+  [[book, readingWithoutTotal, nearlyFinished], nearlyFinished],
+  [[completedBook, unreadWithoutTotal, unreadWithTotal, readingWithoutTotal, book], book],
+  [[unreadWithoutTotal, unreadWithTotal, readingWithoutTotal], readingWithoutTotal],
+])('prioritizes books in progress on the home page (%#)', async (books, expectedBook) => {
   const props = callbacks();
   const api = {
     shelf: vi.fn().mockResolvedValue(books),
-    likes: vi.fn(),
     taste: vi.fn().mockResolvedValue(profile),
     recommendations: vi.fn().mockResolvedValue([]),
   };
   render(<Home {...props} api={api} authenticated />);
-  const feature = await screen.findByRole('complementary', { name: '다음에 읽을 책' });
-  expect(within(feature).getByText(expectedBook.title)).toBeTruthy();
-  await userEvent.click(within(feature).getByRole('button', { name: action }));
+  const playlist = within(await screen.findByRole('group', { name: '읽고 있는 책' }));
+  const first = playlist.getAllByRole('button')[0];
+  expect(first.getAttribute('aria-label')).toBe(expectedBook.title);
+  if (!expectedBook.totalPages) {
+    expect(playlist.getByRole('button', { name: expectedBook.title, description: `읽은 페이지 ${expectedBook.currentPage}쪽` })).toBe(first);
+    expect(playlist.queryByText(/%/)).toBeNull();
+  }
+  await userEvent.click(first);
   expect(props.openBook).toHaveBeenCalledWith(expectedBook);
-  expect(api.likes).not.toHaveBeenCalled();
 });
 
-it('shows the latest wishlist book and opens the wishlist tab without adding it', async () => {
-  localStorage.setItem('token', 'token');
-  localStorage.setItem('user', JSON.stringify({ id: 1, name: '독자', email: 'reader@example.invalid' }));
-  const latest = { ...suggestion, bookId: 14, title: '최근에 담은 읽고 싶은 책' };
-  const older = { ...suggestion, bookId: 15, title: '이전에 담은 읽고 싶은 책' };
-  const fetch = vi.fn(async path => {
-    if (path === '/api/mybooks') return reply([completedBook]);
-    if (path === '/api/likes') return reply([latest, older]);
-    if (path === '/api/taste/me') return reply(profile);
-    return reply([]);
-  });
-  vi.stubGlobal('fetch', fetch);
-  render(<App />);
-  const feature = await screen.findByRole('complementary', { name: '다음에 읽을 책' });
-  expect(within(feature).getByText(latest.title)).toBeTruthy();
-  await userEvent.click(within(feature).getByRole('button', { name: '책장에 담기' }));
-  expect(screen.getByRole('tab', { name: /읽고 싶은 책/, selected: true })).toBeTruthy();
-  expect(await screen.findByRole('button', { name: latest.title })).toBeTruthy();
-  expect(fetch.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false);
-});
-
-it('leaves the next-book area empty when no shelf or wishlist candidate exists', async () => {
+it.each([
+  { books: [] },
+  { books: [unreadWithTotal, unreadWithoutTotal] },
+  { books: [completedBook] },
+])('shows recommendations without a reading section when no book is in progress (%#)', async ({ books }) => {
   const api = {
-    shelf: vi.fn().mockResolvedValue([completedBook]),
-    likes: vi.fn().mockResolvedValue([]),
+    shelf: vi.fn().mockResolvedValue(books),
+    likes: vi.fn().mockResolvedValue([suggestion]),
     taste: vi.fn().mockResolvedValue(profile),
-    recommendations: vi.fn().mockResolvedValue([]),
+    recommendations: vi.fn().mockResolvedValue([suggestion]),
   };
   render(<Home {...callbacks()} api={api} authenticated />);
-  await waitFor(() => expect(api.likes).toHaveBeenCalledOnce());
-  expect(screen.queryByRole('complementary', { name: '다음에 읽을 책' })).toBeNull();
+  const recommendations = within(await screen.findByRole('group', { name: '추천 도서' }));
+  expect(recommendations.getByRole('button', { name: suggestion.title })).toBeTruthy();
+  expect(screen.queryByRole('region', { name: '읽고 있는 책' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '내 책장 바로가기' })).toBeNull();
+  expect(api.likes).not.toHaveBeenCalled();
 });
 
 it('distinguishes no taste, no recommendations, pending reads, errors and retry', async () => {
@@ -291,9 +297,9 @@ it('retries the profile independently and ignores obsolete recommendation respon
 });
 
 it('adds recommendations using the ISBN contract and reloads ownership from the server', async () => {
-  const api = { taste: vi.fn().mockResolvedValue(profile), recommendations: vi.fn().mockResolvedValue([suggestion]), shelf: vi.fn().mockResolvedValueOnce([]).mockResolvedValue([book]), add: vi.fn().mockResolvedValue(book) };
+  const api = { likes: vi.fn().mockResolvedValue([]), recommendations: vi.fn().mockResolvedValue([suggestion]), shelf: vi.fn().mockResolvedValueOnce([]).mockResolvedValue([book]), add: vi.fn().mockResolvedValue(book) };
   const notify = vi.fn();
-  function Connected() { const [revision, setRevision] = useState(0); return <Home {...callbacks()} api={api} authenticated revision={revision} notify={notify} refresh={() => setRevision(value => value + 1)} />; }
+  function Connected() { const [revision, setRevision] = useState(0); return <Search {...callbacks()} api={api} authenticated revision={revision} notify={notify} refresh={() => setRevision(value => value + 1)} />; }
   const actor = userEvent.setup(); render(<Connected />);
   await actor.click(await screen.findByRole('button', { name: '+ 내 책장에 추가' }));
   await screen.findByRole('button', { name: '✓ 내 책장에 있음' });
@@ -310,6 +316,48 @@ it('keeps a failed recommendation add retryable and does not invent ownership', 
   expect(props.notify).toHaveBeenCalledWith('서버에 연결할 수 없습니다.', true);
   expect(props.refresh).not.toHaveBeenCalled();
   expect(screen.getByRole('button', { name: '+ 내 책장에 추가' }).disabled).toBe(false);
+});
+
+it('opens all seven Best tabs and preserves the chosen genre when returning from a book', async () => {
+  const requests = [];
+  vi.stubGlobal('fetch', vi.fn(async input => {
+    const url = new URL(input, 'http://localhost');
+    if (url.pathname === '/api/best') {
+      requests.push(Object.fromEntries(url.searchParams));
+      return reply({ period: '테스트 대출 순위', books: [{ ...suggestion, rank: 1, loanCount: 10 }] });
+    }
+    if (url.pathname === '/api/library/lookup') return reply(suggestion);
+    return reply([]);
+  }));
+  render(<App />);
+  const actor = userEvent.setup();
+  await actor.click(screen.getByRole('button', { name: '책 검색' }));
+  expect(screen.queryByRole('navigation', { name: '장르로 찾기' })).toBeNull();
+  await actor.click(screen.getByRole('button', { name: '베스트' }));
+  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['일간', '월간', '연간', '스테디셀러', '국내', '해외', '장르별']);
+  await waitFor(() => expect(requests.at(-1)).toEqual({ tab: 'monthly' }));
+  for (const [label, tab] of [['일간', 'daily'], ['연간', 'yearly'], ['스테디셀러', 'steady'], ['국내', 'domestic'], ['해외', 'foreign']]) {
+    await actor.click(screen.getByRole('tab', { name: label }));
+    await waitFor(() => expect(requests.at(-1)).toEqual({ tab }));
+  }
+  const genreTab = screen.getByRole('tab', { name: '장르별' });
+  const priorRequests = requests.length;
+  await actor.click(genreTab);
+  expect(genreTab.getAttribute('aria-expanded')).toBe('true');
+  expect(genreTab.getAttribute('aria-selected')).toBe('false');
+  expect(requests).toHaveLength(priorRequests);
+  expect(within(screen.getByRole('group', { name: '베스트 장르' })).getAllByRole('button')).toHaveLength(15);
+  await actor.keyboard('{Escape}');
+  expect(screen.queryByRole('group', { name: '베스트 장르' })).toBeNull();
+  expect(document.activeElement).toBe(genreTab);
+  await actor.keyboard('{Enter}');
+  await actor.click(within(screen.getByRole('group', { name: '베스트 장르' })).getByRole('button', { name: '소설' }));
+  await waitFor(() => expect(requests.at(-1)).toEqual({ tab: 'genre', genre: '소설' }));
+  await actor.click(await screen.findByRole('button', { name: book.title }));
+  await actor.click(await screen.findByRole('button', { name: '← 이전 화면으로' }));
+  expect(screen.getByRole('tab', { name: '장르별', selected: true })).toBeTruthy();
+  expect(await screen.findByText('테스트 대출 순위 · 소설')).toBeTruthy();
+  expect(screen.queryByRole('group', { name: '베스트 장르' })).toBeNull();
 });
 
 it('returns to public search after login and restores query/results after detail and browser Back', async () => {
@@ -375,7 +423,7 @@ it('filters monthly records by book ID and includes newly created records in the
 });
 
 it('separates liked books from reading states and refreshes tab counts from changed server data', async () => {
-  const api = { shelf: vi.fn().mockResolvedValueOnce([book]).mockResolvedValue([{ ...book, currentPage: 100, status: 'Completed' }]), likes: vi.fn().mockResolvedValue([{ ...suggestion, inShelf: true }]) };
+  const api = { shelf: vi.fn().mockResolvedValueOnce([book]).mockResolvedValue([{ ...book, currentPage: 100, status: 'Completed' }]), likes: vi.fn().mockResolvedValue([{ ...suggestion, inShelf: false }]) };
   const actor = userEvent.setup(); const view = render(<Shelf {...callbacks()} api={api} revision={0} />);
   await screen.findByRole('tab', { name: '읽는 중 1' });
   await actor.click(screen.getByRole('tab', { name: '읽고 싶은 책 1' }));
@@ -415,7 +463,10 @@ it('keeps search metadata visible when ISBN lookup fails and restores enriched d
   render(<BookPreview {...callbacks()} api={api} authenticated={false}
     book={{ ...suggestion, totalPages: 0 }} back={vi.fn()} reader={vi.fn()} />);
   expect(screen.getByRole('heading', { name: book.title })).toBeTruthy();
-  await screen.findByText(/추가 책 정보를 불러오지 못했어요/);
+  const description = within(screen.getByRole('region', { name: '책 소개' }));
+  expect(description.getByRole('status').textContent).toContain('책 소개를 불러오는 중이에요');
+  expect(screen.queryByText(/추가 책 정보를 불러오는 중/)).toBeNull();
+  await description.findByText(/추가 책 정보를 불러오지 못했어요/);
   expect(screen.getByText(book.author)).toBeTruthy();
   expect(screen.getByText(book.isbn13)).toBeTruthy();
   await actor.click(screen.getByRole('button', { name: '다시 시도' }));
@@ -471,7 +522,7 @@ it('clears the saved taste card on home even when reading activity still produce
   let preferredGenres = [];
   const fetch = vi.fn(async (path, options) => {
     if (path === '/api/taste/genres') return reply([{ genre: '철학·심리' }]);
-    if (path === '/api/taste/recommendations') return reply([suggestion]);
+    if (path.startsWith('/api/taste/recommendations')) return reply([suggestion]);
     if (path === '/api/taste/me/genres') preferredGenres = JSON.parse(options.body).genres;
     if (path.startsWith('/api/taste/me')) return reply({
       ...profile,
@@ -575,6 +626,7 @@ it('selects all three reading states for an unknown-page book without changing p
     readingReviews: vi.fn().mockResolvedValue([]),
     spoilerPreviews: vi.fn().mockResolvedValue([]),
     setReadingStatus: vi.fn(async (id, status) => ({ ...initial, bookId: id, status })),
+    likes: vi.fn().mockResolvedValue([]), like: vi.fn(),
   };
   const props = callbacks();
   function Connected() {
@@ -596,9 +648,11 @@ it('selects all three reading states for an unknown-page book without changing p
     await actor.click(within(screen.getByRole('group', { name: '독서 상태 선택' })).getByRole('button', { name: label }));
     await screen.findByText(label);
     expect(api.setReadingStatus).toHaveBeenLastCalledWith(book.bookId, status);
+    expect(screen.queryByRole('button', { name: `${book.title} 읽고 싶은 책에 담기` })).toBeNull();
   }
   expect(screen.getByLabelText('현재 읽고 있는 페이지').value).toBe('34');
   expect(props.refresh).toHaveBeenCalledTimes(3);
+  expect(api.likes).not.toHaveBeenCalled();
   await actor.click(toggle);
   await actor.click(screen.getByLabelText('현재 읽고 있는 페이지'));
   expect(screen.queryByRole('group', { name: '독서 상태 선택' })).toBeNull();

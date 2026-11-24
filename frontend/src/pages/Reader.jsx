@@ -11,7 +11,6 @@ import ScrollThumb from '../components/ScrollThumb.jsx';
 import OptionMenu from '../components/OptionMenu.jsx';
 import SpoilerReview from '../components/SpoilerReview.jsx';
 import PrivateBookMemo from '../components/PrivateBookMemo.jsx';
-import BookLikeButton from '../components/BookLikeButton.jsx';
 import BookRating, { AverageBookRating, useBookRating } from '../components/BookRating.jsx';
 import { progressOf, statusOf, READING_STATUS_LABELS } from '../readingProgress.js';
 
@@ -43,7 +42,7 @@ function ReaderDescription({ loading, text }) {
   </section>;
 }
 
-export default function Reader({ api, userId, book, setBook, refresh, notify, back, revision: appRevision, backLabel = '← 책장으로' }) {
+export default function Reader({ api, userId, book, setBook, refresh, notify, back, backLabel = '← 책장으로' }) {
   const rating = useBookRating(api, book.bookId);
   const warningPreferenceKey = `bookmarked.skipSpoilerWarning.${userId}`;
   const [skipWarning, setSkipWarning] = useState(() => {
@@ -78,29 +77,6 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
   const reviews = useResource(signal => api.readingReviews(book, signal), [api, book.bookId, book.currentPage, completed, revision]);
   // 책 소개는 책장 데이터에 없어서 ISBN 단건 조회로 가져온다. 실패해도 화면은 그대로 쓸 수 있게 조용히 넘어감
   const isbn13 = book.isbn13?.trim();
-  // 읽고 싶은 책(하트): 책장에 담긴 책도 따로 담고 뺄 수 있음 (undefined = 서버 값, null = 취소함, 숫자 = 담은 bookId)
-  const likes = useResource(signal => api.likes ? api.likes(signal) : Promise.resolve([]), [api, appRevision]);
-  const [likeOverride, setLikeOverride] = useState(undefined);
-  const [liking, setLiking] = useState(false);
-  const serverLikedId = likes.data.find(item => isbn13 ? item.isbn13?.trim() === isbn13 : item.bookId === book.bookId)?.bookId;
-  const likedId = likeOverride === undefined ? serverLikedId : likeOverride ?? undefined;
-  async function toggleLike() {
-    if (liking || likes.loading || likes.error) return;
-    setLiking(true);
-    try {
-      if (likedId !== undefined) {
-        await api.unlike(likedId);
-        setLikeOverride(null);
-        notify('좋아요를 취소했어요');
-      } else {
-        const liked = await api.like(isbn13);
-        setLikeOverride(liked.bookId);
-        notify('읽고 싶은 책에 담았어요');
-      }
-    } catch (e) {
-      notify(e?.message || '좋아요를 처리하지 못했어요. 다시 시도해주세요.', true);
-    } finally { setLiking(false); }
-  }
   const description = useResource(signal => isbn13 && api.lookup
     ? api.lookup(isbn13, signal).then(info => info?.description || '').catch(() => '')
     : Promise.resolve(''), [api, isbn13]);
@@ -215,9 +191,7 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
         <BookRating api={api} bookId={book.bookId} rating={rating} canRate={book.currentPage > 0} notify={notify} refresh={refresh} />
       </div>
       <div className="reader-summary">
-        {isbn13 && api.like && <BookLikeButton className="reader-like" title={book.title} pressed={likedId !== undefined}
-          disabled={liking || likes.loading || !!likes.error} onClick={toggleLike} />}
-        <h1 className={`reader-title${isbn13 && api.like ? ' has-like' : ''}`}>{book.title}</h1>
+        <h1 className="reader-title">{book.title}</h1>
         <div className="reader-author">{book.author}</div>
         <div className="reader-average-rating"><AverageBookRating rating={rating.averageRating} /></div>
         {(status || canChangeStatus) && <div className="reader-status-row" ref={statusControl}

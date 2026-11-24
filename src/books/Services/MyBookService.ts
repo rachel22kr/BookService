@@ -36,6 +36,7 @@ export class MyBookService implements IMyBookService {
          RETURNING ${USER_BOOK_COLUMNS}`,
         [userId, book.id, 0, new Date()]
       );
+      await client.query(`DELETE FROM "BookLikes" WHERE "UserId" = $1 AND "BookId" = $2`, [userId, book.id]);
       return toDto(book, userBook);
     });
   }

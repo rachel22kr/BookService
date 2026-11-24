@@ -132,6 +132,7 @@ describe('React migration', () => {
     expect(calls.find(call => call.options.method === 'POST').body).toEqual({ isbn13: '9780000000000' });
     await actor.click(screen.getByRole('button', { name: '내 책장', exact: true }));
     await screen.findByText(book.title);
+    await actor.click(await screen.findByRole('button', { name: '편집' }));
     await actor.click(screen.getByRole('button', { name: '제거' }));
     await actor.click(screen.getByRole('button', { name: '취소' }));
     expect(calls.some(call => call.options.method === 'DELETE')).toBe(false);
@@ -234,7 +235,11 @@ describe('React migration', () => {
     session(); const actor = userEvent.setup(); render(<App />);
     await screen.findByText(book.title);
     await actor.click(screen.getByRole('button', { name: '감상 기록' }));
-    await actor.click(await screen.findByRole('button', { name: '5페이지 한줄평 수정' }));
+    const editMode = await screen.findByRole('button', { name: '편집' });
+    expect(screen.queryByRole('button', { name: '5페이지 한줄평 수정' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '5페이지 한줄평 삭제' })).toBeNull();
+    await actor.click(editMode);
+    await actor.click(screen.getByRole('button', { name: '5페이지 한줄평 수정' }));
     const form = screen.getByRole('form', { name: '한줄평 수정' });
     const pageInput = form.querySelector('input');
     await actor.clear(pageInput); await actor.type(pageInput, '7');

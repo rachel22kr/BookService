@@ -435,7 +435,7 @@ interface ReactionSummaryDto { reviewId: number; likeCount: number; empathyCount
 | GET | `/api/taste/genres` | - | `200 GenreOptionDto[]` (`BOOK_GENRES` 순서) |
 | GET | `/api/taste/me` | - | `200 TasteProfileDto` |
 | PUT | `/api/taste/me/genres` | `{ genres: string[] }` | `200 TasteProfileDto` |
-| GET | `/api/taste/recommendations?take=10` | - | `200 RecommendationDto[]` |
+| GET | `/api/taste/recommendations?take=10&sort=popular` | - | `200 RecommendationDto[]` |
 
 ```ts
 interface GenreOptionDto { genre: string; bookCount: number; }
@@ -446,13 +446,16 @@ interface TasteProfileDto {
   similarReaderCount: number;                      // 취향이 비슷한 독자 수 (최대 20)
 }
 interface RecommendationDto {
-  bookId: number; title: string; author: string; publisher: string | null; cover: string | null;
+  bookId: number | null; title: string; author: string; publisher: string | null; cover: string | null;
   isbn13: string;        // 책장 추가: POST /api/mybooks { isbn13 }
   totalPages: number; genre: string | null;
-  score: number;         // 0~1, 높은 순으로 정렬됨
-  reasons: string[];     // 예: "관심 장르 '소설/시/희곡'", "취향이 비슷한 독자 2명이 읽은 책", "3명이 읽고 있는 책"
+  score: number;         // 0~1, 앱 이용 통계 기준 점수
+  reasons: string[];     // 예: "월간 인기 3위", "선호 장르 '소설'"
+  shelfCount: number; likeCount: number; reactionCount: number; averageRating: number | null;
 }
 ```
+
+추천 정렬값은 `popular`, `averageRating`, `likeCount`, `shelfCount`다. `genre`를 지정하면 추천 필터에서 고른 장르를 적용한다. 장르가 지정되거나 선호 장르가 있으면 해당 장르에서 정렬하며, 인기순은 최근 90일 도서관 대출 순위와 앱에 등록된 도서를 사용한다. 장르 선택이 없으면 인기순과 별점순은 월간 TOP 50을, 하트순과 책장순은 앱 전체 통계를 기준으로 정렬한다.
 
 ### 7.1 장르
 

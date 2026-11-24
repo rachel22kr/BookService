@@ -9,10 +9,10 @@ import MyReviews from './pages/MyReviews.jsx';
 import Home from './pages/Home.jsx';
 import BookPreview from './pages/BookPreview.jsx';
 import Profile from './pages/Profile.jsx';
-import MonthlyBooks from './pages/MonthlyBooks.jsx';
+import BestBooks from './pages/BestBooks.jsx';
 
 const privatePages = { shelf: '내 책장', myreviews: '감상 기록', profile: '마이페이지' };
-const pages = ['home', 'search', 'monthly', 'auth', ...Object.keys(privatePages)];
+const pages = ['home', 'search', 'best', 'auth', ...Object.keys(privatePages)];
 function Brand({ onClick }) {
   return <button type="button" className="brand" onClick={onClick} aria-label="BookMarked 홈">
     <BrandWordmark />
@@ -30,7 +30,7 @@ function initialPage() {
   if (/[?&](code|error)=/.test(location.search)) return 'auth';
   const value = location.hash.slice(1);
   if (value === 'reader' && window.history.state?.book) return 'reader';
-  return pages.includes(value) ? value : 'home';
+  return value === 'monthly' ? 'best' : pages.includes(value) ? value : 'home';
 }
 export default function App() {
   const [session, setSession] = useState(readSession);
@@ -42,15 +42,16 @@ export default function App() {
   const origin = useRef(window.history.state?.origin || savedNavigation()?.origin || 'home');
   const returnTo = useRef(sessionStorage.getItem('bookmarked.returnTo') || 'home');
   const searchCache = useRef(savedNavigation()?.search || {});
-  const screenCache = useRef({ shelf: {}, reviews: {} });
+  const screenCache = useRef({ shelf: {}, reviews: {}, best: {} });
   const [book, setBook] = useState(window.history.state?.book || savedNavigation()?.book || null);
   const bookRef = useRef(book); bookRef.current = book;
   const [revision, setRevision] = useState(0);
   const [message, setMessage] = useState(null);
   const notify = useCallback((text, error = false) => setMessage({ text, error }), []);
   const navigate = useCallback((next, selected, from) => {
-    setPage(next);
-    window.history.pushState(next === 'reader' ? { book: publicBook(selected), origin: from } : null, '', `#${next}`);
+    const destination = next === 'monthly' ? 'best' : next;
+    setPage(destination);
+    window.history.pushState(destination === 'reader' ? { book: publicBook(selected), origin: from } : null, '', `#${destination}`);
   }, []);
   useEffect(() => {
     const sync = () => {
@@ -79,7 +80,7 @@ export default function App() {
     sessionVersion.current += 1;
     saveSession(next); setSession(next); setRevision(0); setMessage(null);
     if (next) {
-      const target = returnTo.current;
+      const target = returnTo.current === 'monthly' ? 'best' : returnTo.current;
       const selected = bookRef.current;
       sessionStorage.removeItem('bookmarked.returnTo');
       sessionStorage.removeItem('bookmarked.navigation');
@@ -89,7 +90,7 @@ export default function App() {
       } else navigate(pages.includes(target) && target !== 'auth' ? target : 'home');
     } else {
       setBook(null); searchCache.current = {};
-      screenCache.current = { shelf: {}, reviews: {} };
+      screenCache.current = { shelf: {}, reviews: {}, best: {} };
       returnTo.current = 'shelf';
       sessionStorage.removeItem('bookmarked.returnTo');
       sessionStorage.removeItem('bookmarked.navigation');
@@ -116,16 +117,16 @@ export default function App() {
   const shared = { api, revision, refresh: forSession(() => setRevision(value => value + 1)), notify: forSession(notify), authenticated: !!session, userId: session?.user.id, requireLogin, openBook };
   const privateTitle = privatePages[page];
   return <><div className="app show v4"><header className="app-header"><Brand onClick={() => navigate('home')} />
-    <nav className="nav" aria-label="메인 메뉴">{[['home', '홈'], ['search', '책 검색'], ['shelf', '내 책장'], ['myreviews', '감상 기록'], ['monthly', '월간 도서']].map(([key, label]) =>
+    <nav className="nav" aria-label="메인 메뉴">{[['home', '홈'], ['search', '책 검색'], ['shelf', '내 책장'], ['myreviews', '감상 기록'], ['best', '베스트']].map(([key, label]) =>
       <button key={key} className={`nav-item ${page === key ? 'active' : ''}`} aria-current={page === key ? 'page' : undefined} onClick={() => navigate(key)}>{label}</button>)}</nav>
     <div className="account">{session ? <><span className="avatar" aria-hidden="true">{session.user.name.slice(0, 1)}</span><span className="account-name" title={session.user.email}>{session.user.name} 님</span><button className="account-profile" aria-current={page === 'profile' ? 'page' : undefined} onClick={() => navigate('profile')}>마이페이지</button><button className="logout" onClick={() => changeSession(null)}>로그아웃</button></> : <a href="#auth" onClick={event => { event.preventDefault(); requireLogin(); }}>로그인</a>}</div></header>
     <main className="main" key={session ? `${session.user.id}-${version}` : 'guest'}>
       {page === 'auth' ? <Auth api={api} onLogin={changeSession} /> : privateTitle && !session ? <div className="login-prompt"><h1>{privateTitle}</h1><p>로그인하고 나만의 독서를 이어가세요.</p><button className="btn-primary" onClick={requireLogin}>로그인</button></div> : <>
-        {page === 'home' && <Home {...shared} searchBooks={() => navigate('search')} showShelf={() => navigate('shelf')} openShelfTab={openShelfTab} />}
+        {page === 'home' && <Home {...shared} searchBooks={() => navigate('search')} openShelfTab={openShelfTab} />}
         {page === 'shelf' && <Shelf {...shared} cache={screenCache.current.shelf} searchBooks={() => navigate('search')} />}
         {page === 'search' && <Search {...shared} cache={searchCache.current} />}
-        {page === 'reader' && book && <BookPreview {...shared} book={book} back={() => navigate(origin.current)} reader={owned => <Reader key={owned.bookId} {...shared} book={owned} userId={session?.user.id} setBook={forSession(setBook)} backLabel={{ search: '← 검색 결과로', home: '← 홈으로', myreviews: '← 감상 기록으로', monthly: '← 월간 도서로' }[origin.current]} back={() => navigate(origin.current)} />} />}
-        {page === 'monthly' && <MonthlyBooks {...shared} />}
+        {page === 'reader' && book && <BookPreview {...shared} book={book} back={() => navigate(origin.current)} reader={owned => <Reader key={owned.bookId} {...shared} book={owned} userId={session?.user.id} setBook={forSession(setBook)} backLabel={{ search: '← 검색 결과로', home: '← 홈으로', myreviews: '← 감상 기록으로', best: '← 베스트로', monthly: '← 베스트로' }[origin.current]} back={() => navigate(origin.current)} />} />}
+        {page === 'best' && <BestBooks {...shared} cache={screenCache.current.best} />}
         {page === 'myreviews' && <MyReviews {...shared} cache={screenCache.current.reviews} />}
         {page === 'profile' && <Profile {...shared} user={session.user} openShelfTab={openShelfTab}
           showReviews={() => navigate('myreviews')} />}

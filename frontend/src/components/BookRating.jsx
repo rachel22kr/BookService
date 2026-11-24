@@ -3,7 +3,6 @@ import { useResource } from '../useResource.js';
 import ConfirmationDialog from './ConfirmationDialog.jsx';
 
 const scores = Array.from({ length: 10 }, (_, index) => index + 1);
-const eligibilityMessage = '내 책장에 책을 추가한 뒤, 읽은 페이지를 저장하면 별점을 남길 수 있어요.';
 
 export function compareRatings(a, b) {
   return (Number.isFinite(b) ? b : -1) - (Number.isFinite(a) ? a : -1);
@@ -89,7 +88,9 @@ export default function BookRating({ api, bookId, rating, canRate = false, notif
         onPointerEnter={event => { if (event.pointerType !== 'touch') setHover(score); }}
         onKeyDown={event => moveFocus(event, score)} onClick={() => choose(score)} />)}</div>
     </div>
-    {showGuide && <ConfirmationDialog className="rating-guide-dialog" title="별점을 남기려면" cancel={() => setShowGuide(false)}
-      confirm={() => setShowGuide(false)} confirmLabel="확인" hideCancel>{eligibilityMessage}</ConfirmationDialog>}
+    {showGuide && <ConfirmationDialog title="별점을 남기려면" cancel={() => setShowGuide(false)}
+      confirm={() => setShowGuide(false)} confirmLabel="확인" hideCancel>
+      내 책장에 책을 추가한 뒤, 읽은 페이지를 저장하면 별점을 남길 수 있어요.
+    </ConfirmationDialog>}
   </div>;
 }
