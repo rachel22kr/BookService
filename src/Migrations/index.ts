@@ -18,6 +18,8 @@ import { AddPrivateReviewsAndComments } from "./20261120150000_AddPrivateReviews
 import { AddBookRatings } from "./20261120160000_AddBookRatings";
 import { AddMonthlyPopularBooks } from "./20261123120000_AddMonthlyPopularBooks";
 
+import { AddPrivateMemos } from "./20261124120000_AddPrivateMemos";
+
 // 적용 순서대로 나열 (새 마이그레이션은 아래에 추가)
 export const migrations: Migration[] = [
   InitialCreate,
@@ -35,4 +37,5 @@ export const migrations: Migration[] = [
   AddPrivateReviewsAndComments,
   AddBookRatings,
   AddMonthlyPopularBooks,
+  AddPrivateMemos,
 ];

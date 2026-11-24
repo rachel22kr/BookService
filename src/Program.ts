@@ -29,6 +29,9 @@ import { LikeController } from "./likes/Controllers/LikeController";
 import { TasteService } from "./taste/Services/TasteService";
 import { swaggerDocument } from "./Swagger";
 
+import { PrivateMemoController } from "./books/Controllers/PrivateMemoController";
+import { ReviewSubmissionController } from "./reviews/Controllers/ReviewSubmissionController";
+
 async function main() {
   // 1. DB 연결 (PostgreSQL)
   const connectionString = configuration.getConnectionString("DefaultConnection");
@@ -66,7 +69,7 @@ async function main() {
   app.get("/swagger/v1/swagger.json", (_req, res) => res.json(swaggerDocument));
   app.use("/swagger", swaggerUi.serve, swaggerUi.setup(swaggerDocument));
 
-  app.use(express.json({ strict: false }));
+  app.use(express.json({ strict: false, limit: "2mb" }));
   app.use(authenticate);
 
   app.use("/api/auth/oauth", OAuthController(authService, googleOAuthService, oauthStateStore));
@@ -74,6 +77,8 @@ async function main() {
   app.use("/api/library", LibraryController(bookService, new GenreBrowseService(configuration)));
   app.use("/api/monthly", MonthlyBookController(new MonthlyBookService(db, configuration)));
   app.use("/api/mybooks", MyBookController(myBookService, authorize));
+  app.use("/api/memos", PrivateMemoController(db, authorize));
+  app.use("/api/review-submissions", ReviewSubmissionController(db, authorize));
   app.use("/api/ratings", BookRatingController(new BookRatingService(db), authorize));
   app.use("/api/likes", LikeController(likeService, authorize));
   app.use("/api/review", ReviewController(reviewService, authorize));

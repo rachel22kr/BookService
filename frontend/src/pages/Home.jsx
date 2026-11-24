@@ -9,6 +9,7 @@ import RecommendationTitle from '../components/RecommendationTitle.jsx';
 import TasteSummary from '../components/TasteSummary.jsx';
 import { useResource } from '../useResource.js';
 import { progressOf, statusOf } from '../readingProgress.js';
+import readingCharacter from '../assets/characters/reading-on-book.png';
 
 const NO_RECOMMENDATIONS = '추천할 도서가 아직 없어요.';
 export const RECOMMENDATION_LOGIN_MESSAGE = '로그인하면 인기 도서와 선호 장르 추천을 볼 수 있어요.';
@@ -43,7 +44,7 @@ export default function Home(props) {
   } else if (unread) {
     featuredAction = '읽으러 가기';
   }
-  return <div className="home-page"><section className="hero"><div className="hero-copy"><p className="overline">나의 다음 페이지를 만나는 곳</p><h1>책을 찾고,<br />읽고, 기록하세요.</h1><p>다음에 읽을 책부터 오늘의 한 줄 감상까지.</p><button className="btn-primary" onClick={searchBooks}>책 둘러보기 →</button></div><div className="hero-photo" role="img" aria-label="청록색 책갈피가 꽂힌 펼친 책과 노트 일러스트" /></section>
+  return <div className="home-page"><section className="hero hero-with-character"><div className="hero-copy"><p className="overline">나의 다음 페이지를 만나는 곳</p><h1>책을 찾고,<br />읽고, 기록하세요.</h1><p>다음에 읽을 책부터 오늘의 한 줄 감상까지.</p><button className="btn-primary" onClick={searchBooks}>책 둘러보기 →</button></div><div className="hero-character"><img src={readingCharacter} alt="펼친 책 위에서 독서하는 Bookmarked 캐릭터" width="320" height="290" fetchPriority="high" /></div></section>
     <section className="now-reading" aria-label="읽고 있는 책">
       <div className="now-reading-main">
         <div className="now-reading-heading">
@@ -94,7 +95,7 @@ const RECOMMENDATION_ORDERS = [
 ];
 
 export function Recommendations({ api, revision, shelf, openBook, showProfile = true, ...props }) {
-  const profile = useResource(signal => showProfile ? api.taste(signal) : Promise.resolve(null), [api, revision, showProfile]);
+  const profile = useResource(signal => api.taste ? api.taste(signal) : Promise.resolve(null), [api, revision]);
   const recommendations = useResource(signal => api.recommendations(signal), [api, revision]);
   // 읽고 싶은 책(하트): 누른 결과는 서버 재조회 없이 바로 반영 (ISBN13 → bookId, 취소했으면 null)
   // 추천 도서가 있을 때만 하트 상태를 위해 목록을 가져온다
@@ -180,6 +181,14 @@ export function Recommendations({ api, revision, shelf, openBook, showProfile = 
     </div> : controls}
     {showProfile && (profile.loading ? <Loading>취향을 알아보는 중이에요…</Loading>
       : profile.error && <Empty error onRetry={profile.retry}>{profile.error}</Empty>)}
+    {!recommendations.loading && !recommendations.error && <p className="muted recommendation-context">
+      {profile.loading ? '추천 기준을 불러오는 중이에요…' : profile.error ? '선호 장르 정보를 불러오지 못했어요.'
+        : !profile.data?.preferredGenres?.length ? '선호 장르가 없어 전체 인기 도서를 보여드려요.'
+        : recommendations.data.length > 0 && !recommendations.data.some(book => profile.data.preferredGenres.includes(book.genre))
+          ? '선택한 장르의 추천 도서가 없어 전체 인기 도서를 보여드려요.'
+          : '저장한 선호 장르의 인기 도서를 보여드려요.'}
+      {' '}인기순은 책장 담기 수와 도서 좋아요 수의 합을 기준으로 해요. 정렬과 필터는 현재 추천 목록에 적용돼요.
+    </p>}
     {recommendations.loading ? <Loading>추천 도서를 찾는 중이에요…</Loading>
       : recommendations.error ? <Empty error onRetry={recommendations.retry}>{recommendations.error}</Empty>
       : !recommendations.data.length ? <Empty>{NO_RECOMMENDATIONS}</Empty>

@@ -44,7 +44,7 @@ function validateContent(content: string): string {
 }
 
 export class ReviewService implements IReviewService {
-  constructor(private readonly db: AppDbContext) {}
+  constructor(private readonly db: Pick<AppDbContext, "query">) {}
 
   // 한줄평 작성: 내용·페이지 검증 → 저장
   async createReview(userId: number, dto: CreateReviewDto): Promise<ReviewDto> {

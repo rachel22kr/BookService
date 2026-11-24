@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 940" fill="none">
+  <!-- A quiet bookish woodland, designed to sit outside the reading column. -->
+  <path d="M-35 936C10 830-6 739 18 655S36 492 5 405C-15 337 0 240-22 140" stroke="#b4c5af" stroke-width="23" opacity=".3"/>
+  <path d="M8 729C49 699 70 665 95 610M17 654C-8 623-15 588-17 539M20 571C63 542 67 516 74 475M19 474C-3 447-7 421-8 393" stroke="#a6bda4" stroke-width="3" stroke-linecap="round" opacity=".5"/>
+  <g fill="#a3b99a" opacity=".3">
+    <path d="M49 695C41 662 66 643 71 650C79 677 62 692 49 695Z"/>
+    <path d="M68 669C96 667 110 643 103 637C79 634 69 652 68 669Z"/>
+    <path d="M83 637C72 612 83 590 93 593C106 615 91 634 83 637Z"/>
+    <path d="M44 548C38 521 53 506 61 509C71 529 54 546 44 548Z"/>
+    <path d="M62 524C87 527 103 510 98 502C78 493 64 512 62 524Z"/>
+    <path d="M22 485C11 464 25 448 32 452C41 469 31 480 22 485Z"/>
+  </g>
+  <path d="M-15 940C21 908 42 901 68 899C110 890 123 907 161 929L198 940" fill="#b3c2a4" opacity=".19"/>
+  <path d="M-20 940C22 872 54 871 66 866C44 909 64 923 88 940" fill="#94ac91" opacity=".22"/>
+  <g stroke="#a4b59a" stroke-width="1.4" opacity=".5">
+    <path d="M36 937C44 908 44 888 39 869M44 911C57 904 59 896 61 888M42 899C27 892 24 882 23 875"/>
+    <path d="M99 937C104 918 113 909 124 901M108 921C103 909 104 902 106 897M116 911C131 910 136 904 139 900"/>
+  </g>
+  <g fill="#c6aa68" opacity=".65">
+    <path d="m84 105 2.2 7.8 7.8 2.2-7.8 2.2L84 125l-2.2-7.8-7.8-2.2 7.8-2.2Z"/>
+    <path d="m169 245 1.5 5.5 5.5 1.5-5.5 1.5-1.5 5.5-1.5-5.5-5.5-1.5 5.5-1.5Z"/>
+    <path d="m129 727 1.7 6.3 6.3 1.7-6.3 1.7-1.7 6.3-1.7-6.3-6.3-1.7 6.3-1.7Z"/>
+    <circle cx="46" cy="212" r="2"/><circle cx="134" cy="162" r="1.5"/>
+    <circle cx="148" cy="427" r="2"/><circle cx="87" cy="824" r="1.8"/>
+  </g>
+  <path d="M66 186C154 235 154 281 102 330S57 411 131 450" stroke="#c2b082" stroke-width="1" stroke-dasharray="2 8" opacity=".45"/>
+  <g fill="#fffdf5" stroke="#c8bb98" stroke-width="1" opacity=".65">
+    <path d="m110 328 20-7 6 25-21 7Z"/><path d="m53 442 17 4-5 22-18-4Z"/>
+    <path d="m152 599 14-5 5 18-15 6Z"/>
+  </g>
+  <g stroke="#c7bc9d" opacity=".5"><path d="m116 333 10-3m-9 8 10-3m-11 8 10-3M56 449l9 2m-10 3 9 2m-8 3 7 2"/></g>
+</svg>

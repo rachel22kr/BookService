@@ -6,6 +6,7 @@ import LikedBooks from './LikedBooks.jsx';
 import RemoveConfirmation from '../components/RemoveConfirmation.jsx';
 import HelpHeading from '../components/HelpHeading.jsx';
 import { BulkSelectBar, SelectCheckbox, useBulkSelection } from '../components/BulkSelect.jsx';
+import shelfCharacter from '../assets/characters/quiet-reading.png';
 
 export default function Shelf({ api, revision, refresh, notify, openBook, searchBooks, cache }) {
   const { data: books, loading, error, retry } = useResource(signal => api.shelf(signal), [api, revision]);
@@ -24,6 +25,7 @@ export default function Shelf({ api, revision, refresh, notify, openBook, search
     finally { setRemoving(null); }
   }
   return <section className="shelf-page">
+    <img className="shelf-companion" src={shelfCharacter} alt="" aria-hidden="true" width="144" height="92" />
     <HelpHeading heading={<h1 className="page-title">내 책장</h1>} label="내 책장 안내">
       <p>책 검색에서 책을 담고, 책을 열어 읽은 쪽수를 저장할 수 있어요.</p>
       <p><strong>전체</strong>에서는 책장에 담은 모든 책을, <strong>읽기 전·읽는 중·완독</strong>에서는 상태별로 책을 볼 수 있어요.</p>

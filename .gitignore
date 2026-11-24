@@ -42,6 +42,10 @@ logs/
 # Node / TypeScript
 node_modules/
 dist/
+.npm-cache/
+.vite/
+coverage/
+*.tsbuildinfo
 
 # Local secrets at any depth; examples contain placeholders only.
 .env

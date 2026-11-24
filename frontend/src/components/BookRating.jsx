@@ -10,7 +10,7 @@ export function compareRatings(a, b) {
 }
 
 export function AverageBookRating({ rating }) {
-  if (!Number.isFinite(rating)) return null;
+  if (!Number.isFinite(rating)) return <span className="book-average-rating">아직 평가가 없어요.</span>;
   return <span className="book-average-rating">평균 <span aria-hidden="true">★</span><span className="sr-only">별점 </span>{rating.toFixed(1)}</span>;
 }
 
@@ -28,17 +28,18 @@ export function useBookRating(api, bookId, isbn) {
   return { averageRating, myRating, setSaved };
 }
 
-export default function BookRating({ api, bookId, rating, canRate = false, notify, refresh }) {
+export default function BookRating({ api, bookId, rating, canRate = false, notify, refresh, value, onChange, disabled = false }) {
   const [hover, setHover] = useState(null);
   const [keyboardPreview, setKeyboardPreview] = useState(null);
   const [busy, setBusy] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   const { myRating, setSaved } = rating;
-  const selected = myRating ? myRating * 2 : 0;
+  const selected = value !== undefined ? value : myRating ? myRating * 2 : 0;
   const displayed = hover ?? keyboardPreview ?? selected;
 
   async function choose(score) {
-    if (busy) return;
+    if (busy || disabled) return;
+    if (onChange) { onChange(score); return; }
     const removing = score === selected;
     if (!canRate && !(removing && bookId)) {
       setHover(null);
@@ -84,11 +85,12 @@ export default function BookRating({ api, bookId, rating, canRate = false, notif
         return <span className="rating-star" key={index}>★<span className="rating-star-fill" style={{ clipPath: `inset(0 ${100 - fill}% 0 0)` }}>★</span></span>;
       })}</div>
       <div className="rating-targets">{scores.map(score => <button type="button" key={score} data-score={score}
-        aria-label={`${(score / 2).toFixed(1)}점`} aria-pressed={score === selected} aria-disabled={busy}
+        aria-label={`${(score / 2).toFixed(1)}점`} aria-pressed={score === selected} aria-disabled={busy || disabled} disabled={disabled}
         tabIndex={score === (keyboardPreview || selected || 1) ? 0 : -1}
         onPointerEnter={event => { if (event.pointerType !== 'touch') setHover(score); }}
         onKeyDown={event => moveFocus(event, score)} onClick={() => choose(score)} />)}</div>
     </div>
+    {onChange && <span className="rating-selected-score" role="status">{selected ? (selected / 2).toFixed(1) + ' / 5점' : '별점 선택 (선택사항)'}</span>}
     {showGuide && <ConfirmationDialog className="rating-guide-dialog" title="별점을 남기려면" cancel={() => setShowGuide(false)}
       confirm={() => setShowGuide(false)} confirmLabel="확인" hideCancel>{eligibilityMessage}</ConfirmationDialog>}
   </div>;

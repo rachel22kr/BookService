@@ -24,6 +24,25 @@ export const swaggerDocument = {
   openapi: "3.0.1",
   info: { title: "MemoApp", version: "1.0" },
   paths: {
+    "/api/memos/{bookId}": {
+      get: { tags: ["PrivateMemos"], parameters: [bookIdPath],
+        description: "로그인 계정의 메모 목록과 초안 및 version 조회. 다른 계정의 메모는 반환하지 않음.",
+        responses: ok({ type: "object", properties: { version: int, memos: { type: "array", items: ref("PrivateMemo") }, draft: { ...ref("PrivateMemo"), nullable: true } } }) },
+      put: { tags: ["PrivateMemos"], parameters: [bookIdPath],
+        description: "version을 비교하여 draft/save/delete/import 수행. 충돌은 409. save는 같은 id를 수정하고 초안을 정리함. import는 같은 id를 중복 생성하지 않음.",
+        requestBody: json({ type: "object", required: ["version", "type"], properties: {
+          version: int, type: { type: "string", enum: ["draft", "save", "delete", "import"] },
+          memo: ref("PrivateMemo"), id: str, memos: { type: "array", maxItems: 100, items: ref("PrivateMemo") }, draft: ref("PrivateMemo"),
+        } }), responses: { ...ok(), 400: { description: "잘못된 메모" }, 401: { description: "로그인 필요" }, 409: { description: "다른 화면에서 변경됨. 입력 보존 후 최신 버전 조회" } } },
+    },
+    "/api/review-submissions": {
+      post: { tags: ["Review"], description: "공개 한줄평과 책별 별점을 단일 트랜잭션으로 등록. requestId 재사용 시 같은 결과 반환. content가 비면 별점만, halfStars가 null이면 기존 별점 유지.",
+        requestBody: json({ type: "object", required: ["requestId", "bookId", "content"], properties: {
+          requestId: { type: "string", format: "uuid" }, bookId: int, page: { ...int, nullable: true }, content: { type: "string", maxLength: 50 },
+          halfStars: { ...int, minimum: 1, maximum: 10, nullable: true },
+        } }), responses: { ...ok({ type: "object", properties: { review: { ...ref("ReviewDto"), nullable: true }, rating: { type: "object", properties: { myRating: { type: "number", nullable: true }, averageRating: { type: "number", nullable: true } } } } }),
+          400: { description: "입력 또는 페이지 검증 실패" }, 401: { description: "로그인 필요" }, 403: { description: "별점 평가 자격 없음" }, 409: { description: "동일 requestId에 다른 입력" } } },
+    },
     "/api/auth/oauth/google/start": {
       get: {
         tags: ["Auth"],
@@ -236,6 +255,7 @@ export const swaggerDocument = {
           publisher: strNull, isbn13: strNull, likedAt: date, inShelf: { type: "boolean" },
         },
       },
+      PrivateMemo: { type: "object", required: ["id", "content", "page"], properties: { id: { type: "string", maxLength: 100 }, content: { type: "string", maxLength: 5000 }, page: { ...int, nullable: true, minimum: 1 }, updatedAt: date } },
       CreateReviewDto: { type: "object", properties: { bookId: int, page: int, content: str } },
       UpdateReviewDto: { type: "object", properties: { page: int, content: str } },
       SpoilerReviewPreviewDto: { type: "object", properties: { id: int, page: int } },

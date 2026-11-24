@@ -33,6 +33,7 @@ beforeEach(() => {
     const reply = (data, status = 200) => new Response(data === null ? null : JSON.stringify(data), { status });
     if (path === '/api/auth/oauth/exchange') return reply({ accessToken: 'test-token', user });
     if (path === '/api/mybooks' && method === 'GET') return failShelf ? reply(null, 401) : reply(shelf);
+    if (path.startsWith('/api/memos/')) return reply({version:0,memos:[],draft:null});
     if (path === '/api/likes' && method === 'GET') return reply([]);
     if (path.startsWith('/api/library/search')) {
       if (delaySearch) return delaySearch;
@@ -46,9 +47,9 @@ beforeEach(() => {
       const page = Number(new URL(path, 'http://localhost').searchParams.get('currentPage'));
       return reply(reviews.filter(review => review.page <= page));
     }
-    if (path === '/api/review' && method === 'POST') {
+    if (path === '/api/review-submissions' && method === 'POST') {
       const review = { ...body, id: 30, writerId: 1, createdAt: '2026-10-16T01:00:00Z' };
-      reviews.push(review); return reply(review);
+      reviews.push(review); return reply({review, rating:{averageRating:null,myRating:null}});
     }
     if (path === '/api/review/mine') return reply(reviews.map(review => ({ ...review, bookTitle: book.title })));
     const reviewMatch = path.match(/^\/api\/review\/(\d+)$/);
@@ -155,14 +156,14 @@ describe('React migration', () => {
     expect(screen.getByRole('alert').textContent).toContain('50자 이내');
     expect(content.getAttribute('aria-invalid')).toBe('true');
     expect(register.disabled).toBe(true);
-    expect(calls.some(call => call.path === '/api/review')).toBe(false);
+    expect(calls.some(call => call.path === '/api/review-submissions')).toBe(false);
     fireEvent.change(content, { target: { value: '책'.repeat(50) } });
     expect(screen.queryByRole('alert')).toBeNull();
     expect(register.disabled).toBe(false);
     fireEvent.change(content, { target: { value: '페이지의 감상' } });
     await actor.click(register);
     await screen.findByText(/현재 페이지\(10\)보다 뒤/);
-    expect(calls.some(call => call.path === '/api/review')).toBe(false);
+    expect(calls.some(call => call.path === '/api/review-submissions')).toBe(false);
     await actor.clear(screen.getByLabelText('현재 읽고 있는 페이지'));
     await actor.type(screen.getByLabelText('현재 읽고 있는 페이지'), '20');
     await actor.click(screen.getByRole('button', { name: /진행도 저장/ }));

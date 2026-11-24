@@ -9,7 +9,7 @@ export interface BookRating {
 }
 
 export class BookRatingService {
-  constructor(private readonly db: AppDbContext) {}
+  constructor(private readonly db: Pick<AppDbContext, "query">) {}
 
   async getByBookId(bookId: number, userId: number | null): Promise<BookRating> {
     const result = await this.db.query<BookRating>(

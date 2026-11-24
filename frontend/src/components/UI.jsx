@@ -43,12 +43,12 @@ export function isReviewContentTooLong(content) {
   return Array.from(content.trim()).length > MAX_REVIEW_LENGTH;
 }
 
-export function ReviewContentField({ id, value, onChange, placeholder = '이 페이지에서의 한 줄 감상…', tooLong }) {
+export function ReviewContentField({ id, value, onChange, placeholder = '이 페이지에서의 한 줄 감상…', tooLong, required = true }) {
   const errorId = `${id}-length-error`;
   return <div className="field">
     <label className="sr-only" htmlFor={id}>내용</label>
     <div>
-      <ScrollTextarea id={id} value={value} onChange={onChange} placeholder={placeholder} required
+      <ScrollTextarea id={id} value={value} onChange={onChange} placeholder={placeholder} required={required}
         aria-invalid={tooLong || undefined} aria-describedby={tooLong ? errorId : undefined} />
       {tooLong && <p className="review-length-error" id={errorId} role="alert">
         한줄평은 {MAX_REVIEW_LENGTH}자 이내로 입력해주세요.

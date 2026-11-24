@@ -53,6 +53,9 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
   const [currentPage, setCurrentPage] = useState(String(book.currentPage));
   const [page, setPage] = useState('');
   const [content, setContent] = useState('');
+  const [draftScore, setDraftScore] = useState(undefined);
+  const submission = useRef(null);
+  const [ratingBusy, setRatingBusy] = useState(false);
   const [order, setOrder] = useState('pageDesc');
   const [revealed, setRevealed] = useState({});
   const [reactionUpdates, setReactionUpdates] = useState({});
@@ -196,23 +199,37 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
   async function createReview(event) {
     event.preventDefault();
     if (busy || tooLong) return;
+    const hasReview = !!content.trim();
     const value = Number(page);
-    if (!Number.isInteger(value) || value < 1 || !content.trim()) return notify('페이지와 내용을 입력해주세요.', true);
-    if (value > book.currentPage) return notify(`현재 페이지(${book.currentPage})보다 뒤의 페이지에는 작성할 수 없습니다. 먼저 진행도를 갱신해주세요.`, true);
-    if (book.totalPages > 0 && value > book.totalPages) return notify(`페이지는 총 페이지 수(${book.totalPages})를 넘을 수 없습니다.`, true);
+    if (!hasReview && draftScore === undefined) return notify('한줄평 또는 별점을 입력해주세요.', true);
+    if (hasReview && (!Number.isInteger(value) || value < 1)) return notify('페이지를 입력해주세요.', true);
+    if (hasReview && value > book.currentPage) return notify(`현재 페이지(${book.currentPage})보다 뒤의 페이지에는 작성할 수 없습니다. 먼저 진행도를 갱신해주세요.`, true);
+    if (hasReview && book.totalPages > 0 && value > book.totalPages) return notify('총 페이지 수를 확인해주세요.', true);
+    const payload = { bookId: book.bookId, page: hasReview ? value : null, content: content.trim(), halfStars: draftScore ?? null };
+    const signature = JSON.stringify(payload);
+    if (submission.current?.signature !== signature) submission.current = { signature, requestId: crypto.randomUUID() };
     setBusy(true);
     try {
-      await api.review({ bookId: book.bookId, page: value, content: content.trim() });
-      setPage(''); setContent(''); setRevision(value => value + 1); refresh(); notify('한줄평 등록됨');
+      const result = await api.submitReview({ ...payload, requestId: submission.current.requestId });
+      rating.setSaved(result.rating);
+      setPage(''); setContent(''); setDraftScore(undefined); submission.current = null;
+      setRevision(value => value + 1); refresh(); notify(hasReview ? '한줄평과 평가를 등록했어요.' : '별점을 등록했어요.');
     } catch (e) { notify(e.message, true); }
     finally { setBusy(false); }
+  }
+  async function removeRating() {
+    if (ratingBusy || busy) return;
+    setRatingBusy(true);
+    try { rating.setSaved(await api.removeBookRating(book.bookId)); setDraftScore(undefined); refresh(); notify('내 별점을 삭제했어요.'); }
+    catch (e) { notify(e.message, true); }
+    finally { setRatingBusy(false); }
   }
   return <section className="reader-page">
     <button className="back-button" onClick={back}>{backLabel}</button>
     <div className="reader"><div className="reader-left"><div className="reader-cover-block">
       <div className="reader-cover-stack">
         <Cover className="reader-cover" src={book.cover} title={book.title} />
-        <BookRating api={api} bookId={book.bookId} rating={rating} canRate={book.currentPage > 0} notify={notify} refresh={refresh} />
+        <span className="book-average-rating">{rating.myRating ? `내 별점 ★ ${rating.myRating.toFixed(1)}` : '내 별점 없음'}</span>
       </div>
       <div className="reader-summary">
         {isbn13 && api.like && <BookLikeButton className="reader-like" title={book.title} pressed={likedId !== undefined}
@@ -267,7 +284,7 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
       </div>
     </div>
       <div className="book-information"><h2>책 정보</h2><dl><div><dt>저자</dt><dd>{book.author || '정보 없음'}</dd></div><div><dt>출판사</dt><dd>{book.publisher || '정보 없음'}</dd></div><div><dt>ISBN</dt><dd>{book.isbn13 || '정보 없음'}</dd></div><div><dt>총 페이지</dt><dd>{progress.total ?? '정보 없음'}</dd></div></dl></div>
-      <PrivateBookMemo userId={userId} isbn13={book.isbn13} bookId={book.bookId} totalPages={book.totalPages} /></div>
+      <PrivateBookMemo api={api} userId={userId} isbn13={book.isbn13} bookId={book.bookId} totalPages={book.totalPages} /></div>
       <div className="reader-main"><div className="section-card">
         <div className="review-list-toolbar book-list-controls">
           <h2 className="section-title">{completed ? '전체 한줄평' : '이 페이지까지의 한줄평'}</h2>
@@ -291,12 +308,20 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
         <ScrollThumb scrollRef={reviewList} />
         </div>
       </div>
-        <form className="section-card review-form" onSubmit={createReview}><h2 className="section-title">한줄평 작성하기</h2>
-          <Field label="페이지" hideLabel id="review-page" type="number" min="1" step="1" placeholder="쪽수" required value={page} onChange={e => setPage(e.target.value)} />
-          <ReviewContentField id="review-content" value={content} tooLong={tooLong}
+        <form className="section-card review-form" onSubmit={createReview}><h2 className="section-title">한줄평과 별점 남기기</h2>
+          <p className="muted">한줄평은 다른 독자에게 공개돼요. 개인적인 기록은 나만 보는 메모에 남겨주세요.</p>
+          <fieldset disabled={busy || ratingBusy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          <Field label="페이지" hideLabel id="review-page" type="number" min="1" step="1" placeholder="쪽수 (한줄평 작성 시 필수)" required={!!content.trim()} value={page} onChange={e => setPage(e.target.value)} />
+          <ReviewContentField id="review-content" value={content} tooLong={tooLong} required={false}
             onChange={e => setContent(e.target.value)} />
-          <div className="review-submit-row">
-            <button className="btn-primary" disabled={busy || tooLong}>등록</button>
+          <div className="review-rating-input"><p>이 책의 내 별점 (선택)</p>
+            <BookRating api={api} bookId={book.bookId} rating={rating} value={draftScore ?? (rating.myRating ? rating.myRating * 2 : 0)} onChange={setDraftScore} disabled={book.currentPage < 1} />
+            {book.currentPage < 1 && <p className="muted">별점을 남기려면 읽은 페이지를 먼저 저장해주세요.</p>}
+            {draftScore !== undefined && <button type="button" className="text-link" onClick={() => setDraftScore(undefined)}>별점 변경 취소</button>}
+            {rating.myRating != null && <button type="button" className="text-link" onClick={removeRating}>내 별점 삭제</button>}
           </div>
-        </form></div></div></section>;
+          <div className="review-submit-row">
+            <button className="btn-primary" disabled={busy || tooLong || (!content.trim() && draftScore === undefined)}>{busy ? '등록 중…' : '등록'}</button>
+          </div>
+        </fieldset></form></div></div></section>;
 }
