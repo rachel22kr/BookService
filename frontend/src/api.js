@@ -57,7 +57,12 @@ export function createApi(token, onExpired, isCurrent = () => true) {
     taste: (signal) => request('/api/taste/me', { signal }),
     genres: (signal) => request('/api/taste/genres', { signal }),
     saveGenres: (genres) => request('/api/taste/me/genres', { method: 'PUT', body: { genres } }),
-    recommendations: (signal) => request('/api/taste/recommendations', { signal }),
+    recommendations: (signal, sort, genre) => {
+      const query = new URLSearchParams();
+      if (sort !== undefined) { query.set('take', '50'); query.set('sort', sort); }
+      if (genre) query.set('genre', genre);
+      return request(`/api/taste/recommendations${query.size ? `?${query}` : ''}`, { signal });
+    },
     popularityByIsbn: (isbns, signal) => request(`/api/library/popularity?isbn=${encodeURIComponent(isbns.join(','))}`, { signal }),
     ratingsByIsbn: (isbns, signal) => request(`/api/ratings?isbn=${encodeURIComponent(isbns.join(','))}`, { signal }),
     bookRating: (id, signal) => request(`/api/ratings/${id}`, { signal }),

@@ -187,13 +187,13 @@ it('loads real reading progress and taste group, reasons, and counts on home', a
   await actor.click(help);
   expect(help.getAttribute('aria-expanded')).toBe('true');
   const panel = document.getElementById(help.getAttribute('aria-controls'));
-  expect(within(panel).getByText(/마이페이지에서 고른 선호 장르의 인기 도서/)).toBeTruthy();
+  expect(within(panel).getByText(/마이페이지에서 선호 장르를 고르면/)).toBeTruthy();
   expect(within(panel).getByText('소설 취향 그룹')).toBeTruthy();
   expect(within(panel).getByText('비슷한 독자 3명')).toBeTruthy();
   await actor.keyboard('{Escape}');
   expect(help.getAttribute('aria-expanded')).toBe('false');
   expect(screen.queryByText('소설 취향 그룹')).toBeNull();
-  expect(screen.queryByText(/마이페이지에서 고른 선호 장르의 인기 도서/)).toBeNull();
+  expect(screen.queryByText(/마이페이지에서 선호 장르를 고르면/)).toBeNull();
 });
 
 const readingWithoutTotal = { ...book, bookId: 10, title: '쪽수 미등록 독서', totalPages: 0 };
@@ -375,7 +375,7 @@ it('filters monthly records by book ID and includes newly created records in the
 });
 
 it('separates liked books from reading states and refreshes tab counts from changed server data', async () => {
-  const api = { shelf: vi.fn().mockResolvedValueOnce([book]).mockResolvedValue([{ ...book, currentPage: 100, status: 'Completed' }]), likes: vi.fn().mockResolvedValue([{ ...suggestion, inShelf: true }]) };
+  const api = { shelf: vi.fn().mockResolvedValueOnce([book]).mockResolvedValue([{ ...book, currentPage: 100, status: 'Completed' }]), likes: vi.fn().mockResolvedValue([{ ...suggestion, inShelf: false }]) };
   const actor = userEvent.setup(); const view = render(<Shelf {...callbacks()} api={api} revision={0} />);
   await screen.findByRole('tab', { name: '읽는 중 1' });
   await actor.click(screen.getByRole('tab', { name: '읽고 싶은 책 1' }));
@@ -471,7 +471,7 @@ it('clears the saved taste card on home even when reading activity still produce
   let preferredGenres = [];
   const fetch = vi.fn(async (path, options) => {
     if (path === '/api/taste/genres') return reply([{ genre: '철학·심리' }]);
-    if (path === '/api/taste/recommendations') return reply([suggestion]);
+    if (path.startsWith('/api/taste/recommendations')) return reply([suggestion]);
     if (path === '/api/taste/me/genres') preferredGenres = JSON.parse(options.body).genres;
     if (path.startsWith('/api/taste/me')) return reply({
       ...profile,

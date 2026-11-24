@@ -1,3 +1,5 @@
+import { RECOMMENDATION_SORTS } from "./taste/Dtos/TasteDto";
+
 // Swashbuckle(AddSwaggerGen) 대체 - OpenAPI 문서
 // /swagger 에서 UI, /swagger/v1/swagger.json 에서 문서 확인
 
@@ -173,7 +175,11 @@ export const swaggerDocument = {
       },
     },
     "/api/taste/recommendations": {
-      get: { tags: ["Taste"], parameters: [intQuery("take", 10)], responses: ok(arrayOf("RecommendationDto")) },
+      get: {
+        tags: ["Taste"],
+        parameters: [intQuery("take", 10), strQuery("genre"), { name: "sort", in: "query", schema: { type: "string", enum: RECOMMENDATION_SORTS, default: "popular" } }],
+        responses: ok(arrayOf("RecommendationDto")),
+      },
     },
     "/api/Review/{reviewId}/reactions/{type}": {
       put: { tags: ["Review"], description: "반응 추가 (이미 눌렀으면 그대로)", parameters: reactionPath, responses: ok(ref("ReactionSummaryDto")) },
@@ -263,8 +269,9 @@ export const swaggerDocument = {
       RecommendationDto: {
         type: "object",
         properties: {
-          bookId: int, title: str, author: str, publisher: strNull, cover: strNull, isbn13: str, totalPages: int,
+          bookId: { ...int, nullable: true }, title: str, author: str, publisher: strNull, cover: strNull, isbn13: str, totalPages: int,
           genre: strNull, score: { type: "number" }, reasons: { type: "array", items: str },
+          shelfCount: int, likeCount: int, reactionCount: int, averageRating: { type: "number", nullable: true },
         },
       },
       ReactionSummaryDto: {

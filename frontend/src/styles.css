@@ -758,6 +758,7 @@ html { -webkit-tap-highlight-color:transparent; }
 .shelf-progress-percent { min-width:4ch; text-align:right; }
 .shelf-progress .shelf-progress-text { text-align:left; }
 .shelf-actions { display:flex; justify-content:flex-end; }
+:is(.shelf-card, .liked-card) > .bulk-select-box { flex:none; align-self:center; }
 .shelf-page > .help-heading { margin-bottom:6px; }
 .v4 .shelf-page > .help-heading .page-title { margin-bottom:0; }
 .v4 .shelf-toolbar { margin-top:-46px; margin-bottom:20px; }
@@ -789,7 +790,7 @@ html { -webkit-tap-highlight-color:transparent; }
 .preview-metadata > div { display:grid; grid-template-columns:6em minmax(0,1fr); gap:8px; }
 .preview-metadata dt { color:var(--muted); white-space:nowrap; }
 .preview-metadata dd { margin:0; overflow-wrap:anywhere; }
-.preview-information .shelf-note { margin-top:8px; }
+.preview-information .shelf-note { margin-top:8px; word-break:keep-all; text-wrap:pretty; }
 .preview-actions { display:flex; align-items:center; gap:6px; }
 .book-preview > .state-panel { margin-top:16px; }
 @media(max-width:900px) {
@@ -844,6 +845,8 @@ html { -webkit-tap-highlight-color:transparent; }
 .confirmation-dialog::backdrop { background:#17221e80; }
 .confirmation-dialog h2 { font-size:20px; margin-bottom:12px; }
 .confirmation-dialog p { font-size:14px; line-height:1.7; overflow-wrap:anywhere; }
+.rating-guide-message { display:block; word-break:keep-all; overflow-wrap:normal; text-wrap:pretty; }
+.rating-guide-phrase { white-space:nowrap; }
 .confirmation-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:22px; flex-wrap:wrap; }
 .spoiler-warning-option { display:flex; align-items:center; gap:6px; margin-inline-end:auto; font-size:13px; text-align:left; cursor:pointer; }
 .spoiler-warning-option input { accent-color:var(--accent); }
@@ -862,13 +865,26 @@ html { -webkit-tap-highlight-color:transparent; }
 .recommendation-section-heading .recommendation-controls { margin:0; margin-inline-start:auto; justify-content:flex-end; }
 .recommendation-section-heading .recommendation-filter-fields { inset-inline:auto 0; }
 .browse-recommendations { margin-top: 28px; }
+.browse-recommendations .recommendation-section-heading { flex-wrap:nowrap; gap:8px; }
+.browse-recommendations .recommendation-section-heading h2 { white-space:nowrap; }
+.browse-recommendations .recommendation-controls { flex-wrap:nowrap; min-width:0; }
+.browse-recommendations .recommendation-controls > .search-sort-menu { flex:0 1 auto; min-width:0; }
+.browse-recommendations .recommendation-filter { flex:none; }
+@media (max-width:480px) {
+  .browse-recommendations .recommendation-section-heading h2 { font-size:18px; }
+  .v4 .browse-recommendations .recommendation-controls > .search-sort-menu > summary,
+  .v4 .browse-recommendations .recommendation-filter > summary { padding-inline:6px; gap:6px; }
+}
 .recommendation-filter { position: relative; }
-.recommendation-filter summary { display:flex; align-items:center; justify-content:space-between; gap:12px; cursor:pointer; padding:7px 10px; border:1px solid var(--line); border-radius:6px; background:#fff; font-size:13px; }
-.recommendation-filter-fields { position: absolute; z-index: 2; inset: calc(100% + 6px) auto auto 0; display: grid; gap: 10px; width: min(210px, 45vw); padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 5px 16px #0001; }
+.recommendation-filter summary { display:flex; align-items:center; justify-content:space-between; gap:12px; cursor:pointer; padding:7px 10px; border:1px solid var(--line); border-radius:0; background:#fff; font-size:13px; min-height:36px; }
+.recommendation-filter-fields { position: absolute; z-index: 2; inset: calc(100% + 6px) auto auto 0; display: grid; gap: 10px; width: min(240px, calc(100vw - 32px)); padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 5px 16px #0001; }
 .recommendation-filter-fields label, .recommendation-genre-choice { display:grid; gap:4px; font-size:12px; }
 .recommendation-filter-fields input { width:100%; min-width:0; padding:6px; border:1px solid var(--line); border-radius:4px; }
 .recommendation-filter-fields input:focus { border-color:#155e4b; outline:none; }
+.recommendation-filter-fields > button:disabled { cursor:default; }
 .recommendation-genre-choice .search-sort-menu { width:100%; }
+.recommendation-genre-choice .search-sort-panel { position:relative; top:auto; margin-top:6px; box-shadow:none; }
+.recommendation-genre-choice .option-menu-list { grid-template-columns:repeat(2,minmax(0,1fr)); max-height:none; overflow:visible; }
 .review-list-toolbar { justify-content: space-between; margin-bottom: 8px; }
 .review-list-toolbar .section-title { margin-bottom: 0; }
 .review-list-frame { position:relative; }
@@ -925,11 +941,6 @@ html, .review-list-scroll, .search-genre-options, .reading-textarea { scrollbar-
 .rating-targets { position:absolute; inset:0; display:grid; grid-template-columns:repeat(10,minmax(0,1fr)); }
 .rating-targets button { padding:0; border:0; background:transparent; cursor:pointer; }
 .rating-targets button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; border-radius:3px; }
-.rating-guide-dialog { width:min(352px, calc(100% - 32px)); padding:22px; border:1px solid var(--line); border-radius:14px; text-align:left; }
-.rating-guide-dialog h2 { margin:0 0 8px; font-size:18px; }
-.rating-guide-dialog p { margin:0; color:var(--muted); word-break:keep-all; overflow-wrap:break-word; }
-.rating-guide-dialog .confirmation-actions { margin-top:18px; }
-.rating-guide-dialog .confirmation-actions .btn-primary { min-width:76px; padding:8px 14px; border-radius:6px; }
 
 /* 책 검색: 국내도서/해외도서 → 장르 펼침 메뉴 */
 .genre-browse { position:relative; z-index:6; display:flex; align-items:flex-start; gap:14px; margin:-10px 0 22px; }

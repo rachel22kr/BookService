@@ -8,9 +8,10 @@ afterEach(cleanup);
 const book = (id, title) => ({ bookId: id, title, author: '작가', publisher: '출판사', isbn13: `978000000000${id}`, cover: '', inShelf: false });
 
 function setup(unlike = vi.fn().mockResolvedValue(null)) {
-  const api = { likes: vi.fn().mockResolvedValue([book(1, '첫째 책'), book(2, '둘째 책'), book(3, '셋째 책')]), add: vi.fn(), unlike };
-  const props = { api, revision: 0, refresh: vi.fn(), notify: vi.fn(), openBook: vi.fn() };
-  render(<LikedBooks {...props} />);
+  const likes = { loading: false, error: '', data: [book(1, '첫째 책'), book(2, '둘째 책'), book(3, '셋째 책')] };
+  const api = { add: vi.fn(), unlike };
+  const props = { api, likes, refresh: vi.fn(), notify: vi.fn(), openBook: vi.fn() };
+  render(<LikedBooks editing {...props} />);
   return { ...props, actor: userEvent.setup() };
 }
 

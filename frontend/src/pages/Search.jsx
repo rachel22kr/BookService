@@ -40,6 +40,7 @@ export default function Search({ api, revision, notify, refresh, authenticated =
   const likes = useResource(signal => authenticated ? api.likes(signal) : Promise.resolve([]), [api, revision, authenticated]);
   // ISBN13 → bookId. 하트를 누른 결과는 서버 재조회 없이 이 화면에서 바로 반영한다.
   const [likeOverrides, setLikeOverrides] = useState({});
+  useEffect(() => setLikeOverrides({}), [revision]);
   const likedIds = useMemo(() => {
     const map = new Map(likes.data.map(book => [book.isbn13?.trim(), book.bookId]).filter(([isbn13]) => isbn13));
     for (const [isbn13, bookId] of Object.entries(likeOverrides)) bookId === null ? map.delete(isbn13) : map.set(isbn13, bookId);
@@ -314,11 +315,11 @@ export default function Search({ api, revision, notify, refresh, authenticated =
       : <div className="manual-book-cta"><span>찾는 책이 없나요?</span>
         <button type="button" className="btn-secondary btn-sm" onClick={() => setManualOpen(true)}>도서 직접 등록</button></div>)}
     <section className="recommend browse-recommendations" aria-labelledby="browse-recommendations-title">
-      <div className="section-heading"><h2 id="browse-recommendations-title">추천 도서</h2></div>
       {authenticated
         ? <Recommendations api={api} revision={revision} notify={notify} refresh={refresh} authenticated={authenticated}
-            requireLogin={requireLogin} openBook={openBook} shelf={shelf} showProfile={false} />
-        : <Empty>{RECOMMENDATION_LOGIN_MESSAGE}</Empty>}
+            requireLogin={requireLogin} openBook={openBook} shelf={shelf} showProfile={false} headingId="browse-recommendations-title" />
+        : <><div className="section-heading"><h2 id="browse-recommendations-title">추천 도서</h2></div>
+          <Empty>{RECOMMENDATION_LOGIN_MESSAGE}</Empty></>}
     </section>
   </section>;
 }

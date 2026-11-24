@@ -43,7 +43,9 @@ async function main() {
   const myBookService = new MyBookService(db, bookService);
   const bookRegistrationService = new BookRegistrationService(db, bookService);
   const reviewService = new ReviewService(db);
-  const tasteService = new TasteService(db);
+  const monthlyBookService = new MonthlyBookService(db, configuration);
+  const genreBrowseService = new GenreBrowseService(configuration);
+  const tasteService = new TasteService(db, monthlyBookService, genreBrowseService);
   const likeService = new LikeService(db, bookService);
 
   // 3. JWT 인증
@@ -71,8 +73,8 @@ async function main() {
 
   app.use("/api/auth/oauth", OAuthController(authService, googleOAuthService, oauthStateStore));
   app.use("/api/library/books", BookRegistrationController(bookRegistrationService, authorize));
-  app.use("/api/library", LibraryController(bookService, new GenreBrowseService(configuration)));
-  app.use("/api/monthly", MonthlyBookController(new MonthlyBookService(db, configuration)));
+  app.use("/api/library", LibraryController(bookService, genreBrowseService));
+  app.use("/api/monthly", MonthlyBookController(monthlyBookService));
   app.use("/api/mybooks", MyBookController(myBookService, authorize));
   app.use("/api/ratings", BookRatingController(new BookRatingService(db), authorize));
   app.use("/api/likes", LikeController(likeService, authorize));

@@ -18,9 +18,12 @@ export interface TasteGroupDto {
   memberCount: number;   // 나 포함
 }
 
+export const RECOMMENDATION_SORTS = ["popular", "shelfCount", "likeCount", "averageRating"] as const;
+export type RecommendationSort = typeof RECOMMENDATION_SORTS[number];
+
 // 추천 도서 (책장 추가는 isbn13으로 POST /api/mybooks)
 export interface RecommendationDto {
-  bookId: number;
+  bookId: number | null;
   title: string;
   author: string;
   publisher: string | null;
