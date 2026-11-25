@@ -163,7 +163,7 @@ export default function BestBooks({ api, revision, refresh, notify, authenticate
           <span className={`monthly-rank${book.rank <= 3 ? ' monthly-rank-top' : ''}`} aria-label={`${book.rank}위`}>{book.rank}</span>
           <Cover className="monthly-cover" src={book.cover} title={book.title} />
           <div className="monthly-info">
-            <button type="button" className="book-title title-link" onClick={() => openBook?.(book)}>{book.title}</button>
+            <button type="button" className="book-title title-link" onClick={() => openBook?.(book)}><span>{book.title}</span></button>
             <div className="book-author book-byline">{[book.author, book.publisher].filter(Boolean).join(' | ')}</div>
             <div className="monthly-meta">{[book.genre, book.loanCount > 0 && `대출 ${book.loanCount.toLocaleString()}회`].filter(Boolean).join(' · ')}</div>
           </div>

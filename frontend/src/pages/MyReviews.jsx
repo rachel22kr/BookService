@@ -4,7 +4,7 @@ import { useReviewEditing } from '../useReviewEditing.js';
 import ReviewReactions from '../components/ReviewReactions.jsx';
 import { BulkSelectBar, SelectCheckbox, useBulkSelection } from '../components/BulkSelect.jsx';
 import { dateParts, parseTimestamp, REVIEW_TIME_ZONE } from '../dates.js';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import MemoHistory from './MemoHistory.jsx';
 
 export default function MyReviews(props) {
@@ -32,6 +32,9 @@ function ReviewHistory({ api, revision, refresh, notify, openBook, cache }) {
   const [selectedBook, setSelectedBook] = useState(cache?.selectedBook ?? null);
   const [selectedMonth, setSelectedMonth] = useState(cache?.selectedMonth ?? null);
   const [editMode, setEditMode] = useState(false);
+  const [bookListOpen, setBookListOpen] = useState(false);
+  const bookListId = useId();
+  const bookListToggle = useRef(null);
   useEffect(() => {
     if (cache) Object.assign(cache, { selectedBook, selectedMonth });
   }, [cache, selectedBook, selectedMonth]);
@@ -71,7 +74,13 @@ function ReviewHistory({ api, revision, refresh, notify, openBook, cache }) {
     setEditMode(mode => !mode);
   }
 
+  function closeBookList() {
+    setBookListOpen(false);
+    bookListToggle.current?.focus();
+  }
+
   function chooseBook(bookId) {
+    if (bookListOpen) closeBookList();
     if (bookId === activeBook) return;
     setSelectedBook(bookId);
     setSelectedMonth(null);
@@ -112,13 +121,21 @@ function ReviewHistory({ api, revision, refresh, notify, openBook, cache }) {
   return <>
     {loading ? <Loading /> : error ? <Empty error onRetry={retry}>{error}</Empty> : !data.length ? <Empty>아직 작성한 감상평이 없어요.</Empty> :
       <div className="history-layout">
-        <aside className="history-summary" aria-label="감상 기록 요약">
-          <button className="history-total" aria-pressed={activeBook === null} onClick={() => chooseBook(null)}>전체 ({data.length})</button>
-          <ul>{[...books].map(([id, book]) => <li key={id}>
-            <button className="history-filter" aria-label={`${book.title} (${book.count})`} aria-pressed={activeBook === id} onClick={() => chooseBook(id)}>
-              <Cover className="history-cover" src={book.cover} title={book.title} /><span>{book.title} ({book.count})</span>
-            </button>
-          </li>)}</ul>
+        <aside className="history-summary" aria-label="감상 기록 요약" onKeyDown={event => {
+          if (event.key === 'Escape' && bookListOpen) closeBookList();
+        }}>
+          <button type="button" ref={bookListToggle} className="history-book-toggle"
+            aria-expanded={bookListOpen} aria-controls={bookListId} onClick={() => setBookListOpen(open => !open)}>
+            <span>{activeBook === null ? '책 선택 · 전체' : `책 선택 · ${books.get(activeBook).title}`}</span>
+          </button>
+          <div id={bookListId} className="history-book-options">
+            <button type="button" className="history-total" aria-pressed={activeBook === null} onClick={() => chooseBook(null)}>전체 ({data.length})</button>
+            <ul>{[...books].map(([id, book]) => <li key={id}>
+              <button type="button" className="history-filter" aria-label={`${book.title} (${book.count})`} aria-pressed={activeBook === id} onClick={() => chooseBook(id)}>
+                <Cover className="history-cover" src={book.cover} title={book.title} /><span>{book.title} ({book.count})</span>
+              </button>
+            </li>)}</ul>
+          </div>
         </aside>
         <div className="history-timeline">
           {(visibleReviews.length > 0 || editMode) && <div className="history-toolbar">

@@ -129,6 +129,27 @@ it('writes reviews without a privacy toggle and offers comment deletion only for
   await waitFor(() => expect(screen.queryByText('내 댓글')).toBeNull());
 });
 
+it('keeps unsaved memo text and page when toggling the memo panel', async () => {
+  render(<PrivateBookMemo userId={1} isbn13={book.isbn13} bookId={book.bookId} totalPages={book.totalPages} />);
+  const actor = userEvent.setup();
+  const content = screen.getByRole('textbox', { name: '나만 보는 메모' });
+  const page = screen.getByRole('spinbutton', { name: '페이지 (선택)' });
+  await actor.type(content, '아직 저장하지 않은 메모');
+  await actor.type(page, '42');
+
+  const toggle = screen.getByRole('button', { name: '나만 보는 메모 접기' });
+  const panel = document.getElementById(toggle.getAttribute('aria-controls'));
+  await actor.click(toggle);
+  expect(screen.getByRole('button', { name: '나만 보는 메모 펼치기' }).getAttribute('aria-expanded')).toBe('false');
+  expect(panel.dataset.collapsed).toBe('true');
+
+  await actor.click(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(panel.dataset.collapsed).toBe('false');
+  expect(content.value).toBe('아직 저장하지 않은 메모');
+  expect(page.value).toBe('42');
+});
+
 it('keeps old memos, appends saved drafts in order, and deletes only the chosen memo', async () => {
   localStorage.setItem(`bookmarked.privateMemo.1.${book.isbn13}.saved`, '예전 메모');
   const props = { userId: 1, isbn13: book.isbn13, bookId: book.bookId, totalPages: book.totalPages };
@@ -378,7 +399,8 @@ it('returns to public search after login and restores query/results after detail
   await actor.type(screen.getByRole('textbox', { name: '책 제목' }), '찾는 책{Enter}');
   await screen.findByText(book.title);
   expect(calls.filter(path => path === '/api/mybooks' || path === '/api/likes')).toHaveLength(0);
-  await actor.click(screen.getByRole('button', { name: '상세 보기' }));
+  expect(screen.queryByRole('button', { name: '상세 보기' })).toBeNull();
+  await actor.click(screen.getByRole('button', { name: book.title, exact: true }));
   await screen.findByText(book.isbn13);
   await actor.click(screen.getByRole('button', { name: '로그인하고 담기' }));
   await screen.findByRole('button', { name: 'Google로 로그인' });
@@ -394,7 +416,7 @@ it('returns to public search after login and restores query/results after detail
   expect(screen.getByRole('textbox', { name: '책 제목' }).value).toBe('찾는 책');
   await screen.findByRole('button', { name: '✓ 내 책장에 있음' });
   expect(calls.filter(path => path.startsWith('/api/library/search'))).toHaveLength(1);
-  await actor.click(screen.getByRole('button', { name: '상세 보기' }));
+  await actor.click(screen.getByRole('button', { name: book.title, exact: true }));
   await screen.findByLabelText('현재 읽고 있는 페이지');
   act(() => window.history.back());
   await screen.findByRole('textbox', { name: '책 제목' });
@@ -452,6 +474,24 @@ it('uses the existing Bearer client, encoded lookup and protected recommendation
   await api.taste(); await api.recommendations(); await api.lookup('978 &');
   expect(fetch.mock.calls.map(([path]) => path)).toEqual(['/api/taste/me', '/api/taste/recommendations', '/api/library/lookup?isbn=978%20%26']);
   expect(fetch.mock.calls.every(([, options]) => options.headers.Authorization === 'Bearer token')).toBe(true);
+});
+
+it.each([null, 4.5])('shows the preview rating or an invitation when the average is %s', async averageRating => {
+  const api = {
+    lookup: vi.fn().mockResolvedValue(book),
+    bookRating: vi.fn().mockResolvedValue({ averageRating, myRating: null }),
+  };
+  render(<BookPreview {...callbacks()} api={api} authenticated={false}
+    book={book} back={vi.fn()} reader={vi.fn()} />);
+
+  const hint = '책을 읽고 별점을 남겨보세요.';
+  await waitFor(() => expect(api.bookRating).toHaveBeenCalled());
+  if (averageRating === null) {
+    expect(await screen.findByText(hint)).toBeTruthy();
+  } else {
+    expect(await screen.findByText(/4\.5/)).toBeTruthy();
+    expect(screen.queryByText(hint)).toBeNull();
+  }
 });
 
 it('keeps search metadata visible when ISBN lookup fails and restores enriched detail after retry', async () => {

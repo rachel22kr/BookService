@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Cover, Empty, Loading } from '../components/UI.jsx';
+import { BookListRow, Empty, Loading } from '../components/UI.jsx';
 import BookLikeButton from '../components/BookLikeButton.jsx';
 import { SelectCheckbox } from '../components/BulkSelect.jsx';
 
@@ -15,26 +15,16 @@ export default function LikedBooks({ likes, selection, api, refresh, notify, ope
   return <section className="shelf-grid" aria-label="읽고 싶은 책 목록">
     {likes.loading ? <Loading /> : likes.error ? <Empty error onRetry={likes.retry}>{likes.error}</Empty> : !likes.data.length ?
       <Empty>책 검색에서 ♡를 눌러 읽고 싶은 책을 모아보세요.</Empty> : likes.data.map(book => (
-        <article key={book.bookId} className="book-card liked-card">
-          <Cover className="book-cover" src={book.cover} title={book.title} />
-          <button type="button" className="book-open liked-book-open" aria-label={book.title}
-            onClick={() => openBook?.(book)}>
-            <span className="book-info">
-              <span className="book-title">{book.title}</span>
-              <span className="book-author book-byline">{[book.author, book.publisher].filter(Boolean).join(' | ')}</span>
-            </span>
+        <BookListRow key={book.bookId} book={book} onOpen={openBook && (() => openBook(book))}>
+          <button type="button" className="btn-secondary btn-sm"
+            disabled={busy !== null || !book.isbn13}
+            onClick={() => run(book.bookId, () => api.add(book.isbn13), '책장에 추가됨')}>
+            + 책장에 담기
           </button>
-          <div className="book-actions liked-actions">
-            <button type="button" className="btn-secondary btn-sm"
-              disabled={busy !== null || !book.isbn13}
-              onClick={() => run(book.bookId, () => api.add(book.isbn13), '책장에 추가됨')}>
-              + 책장에 담기
-            </button>
-            <BookLikeButton title={book.title} pressed disabled={busy !== null}
-              onClick={() => run(book.bookId, () => api.unlike(book.bookId), '좋아요를 취소했어요')} />
-            {selection && <SelectCheckbox selection={selection} id={book.bookId} label={book.title} />}
-          </div>
-        </article>
+          <BookLikeButton title={book.title} pressed disabled={busy !== null}
+            onClick={() => run(book.bookId, () => api.unlike(book.bookId), '좋아요를 취소했어요')} />
+          {selection && <SelectCheckbox selection={selection} id={book.bookId} label={book.title} />}
+        </BookListRow>
       ))}
   </section>;
 }

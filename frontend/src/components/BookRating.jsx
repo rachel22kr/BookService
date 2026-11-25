@@ -8,8 +8,8 @@ export function compareRatings(a, b) {
   return (Number.isFinite(b) ? b : -1) - (Number.isFinite(a) ? a : -1);
 }
 
-export function AverageBookRating({ rating }) {
-  if (!Number.isFinite(rating)) return null;
+export function AverageBookRating({ rating, fallback = null }) {
+  if (!Number.isFinite(rating)) return fallback;
   return <span className="book-average-rating">평균 <span aria-hidden="true">★</span><span className="sr-only">별점 </span>{rating.toFixed(1)}</span>;
 }
 

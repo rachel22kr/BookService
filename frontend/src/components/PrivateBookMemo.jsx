@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { ScrollTextarea } from './ScrollThumb.jsx';
 import { Field } from './UI.jsx';
 import { DeleteConfirmation } from './ConfirmationDialog.jsx';
@@ -22,6 +22,8 @@ function MemoEditor({ storageKey, totalPages }) {
     try { return readSavedMemos(storageKey); }
     catch { return []; }
   });
+  const [expanded, setExpanded] = useState(true);
+  const panelId = useId();
   const [message, setMessage] = useState('');
   const [removingId, setRemovingId] = useState(null);
   const maxPage = totalPages > 0 ? totalPages : Number.MAX_SAFE_INTEGER;
@@ -60,25 +62,32 @@ function MemoEditor({ storageKey, totalPages }) {
     } catch { setMessage('이 브라우저에 메모를 임시저장할 수 없어요.'); }
   }
   return <form className="section-card private-book-memo" onSubmit={save}>
-    <h2 className="memo-title">나만 보는 메모</h2>
-    <label className="sr-only" htmlFor="private-book-memo">나만 보는 메모</label>
-    <Field id="private-book-memo-page" label="페이지 (선택)" hideLabel type="number" min="1" max={maxPage} step="1"
-      placeholder="쪽수(선택)" value={memo.page} onChange={event => change('page', event.target.value)} />
-    <ScrollTextarea id="private-book-memo" placeholder="기억하고 싶은 문장이나 생각을 적어보세요." value={memo.content} onChange={event => change('content', event.target.value)} />
-    <div className="memo-actions">
-      <button type="button" className="btn-secondary btn-sm" onClick={saveDraft}>임시저장</button>
-      <button type="submit" className="btn-primary btn-sm" disabled={!canSave}>저장</button>
+    <div className="memo-heading">
+      <h2 className="memo-title">나만 보는 메모</h2>
+      <button type="button" className="memo-toggle" aria-controls={panelId} aria-expanded={expanded}
+        aria-label={expanded ? '나만 보는 메모 접기' : '나만 보는 메모 펼치기'}
+        onClick={() => setExpanded(value => !value)} />
     </div>
-    {message && <p role="status">{message}</p>}
-    {savedMemos.length > 0 && <ol className="private-memo-list" aria-label="저장한 메모">
-      {savedMemos.map(({ id, content, page }) => <li key={id} className="private-memo-item">
-        <p>{content}</p>
-        <div className="private-memo-item-actions">
-          {Number.isSafeInteger(page) && <span className="private-memo-page">{page}p</span>}
-          <button type="button" className="btn-danger btn-sm" onClick={() => setRemovingId(id)}>삭제</button>
-        </div>
-      </li>)}
-    </ol>}
+    <div id={panelId} className="memo-panel" data-collapsed={!expanded}>
+      <label className="sr-only" htmlFor="private-book-memo">나만 보는 메모</label>
+      <Field id="private-book-memo-page" label="페이지 (선택)" hideLabel type="number" min="1" max={maxPage} step="1"
+        placeholder="쪽수(선택)" value={memo.page} onChange={event => change('page', event.target.value)} />
+      <ScrollTextarea id="private-book-memo" placeholder="기억하고 싶은 문장이나 생각을 적어보세요." value={memo.content} onChange={event => change('content', event.target.value)} />
+      <div className="memo-actions">
+        <button type="button" className="btn-secondary btn-sm" onClick={saveDraft}>임시저장</button>
+        <button type="submit" className="btn-primary btn-sm" disabled={!canSave}>저장</button>
+      </div>
+      {message && <p role="status">{message}</p>}
+      {savedMemos.length > 0 && <ol className="private-memo-list" aria-label="저장한 메모">
+        {savedMemos.map(({ id, content, page }) => <li key={id} className="private-memo-item">
+          <p>{content}</p>
+          <div className="private-memo-item-actions">
+            {Number.isSafeInteger(page) && <span className="private-memo-page">{page}p</span>}
+            <button type="button" className="btn-danger btn-sm" onClick={() => setRemovingId(id)}>삭제</button>
+          </div>
+        </li>)}
+      </ol>}
+    </div>
     {removingId !== null && <DeleteConfirmation title="메모를 삭제할까요?" cancel={() => setRemovingId(null)} confirm={() => {
       setRemovingId(null);
       removeMemo(removingId);

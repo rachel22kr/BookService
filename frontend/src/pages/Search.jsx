@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Cover, Empty, Loading, Heading } from '../components/UI.jsx';
+import { BookListRow, Empty, Loading, Heading } from '../components/UI.jsx';
 import GenreResetButton from '../components/GenreResetButton.jsx';
 import { useResource } from '../useResource.js';
 import ManualBookForm, { BOOK_GENRES } from '../components/ManualBookForm.jsx';
@@ -279,23 +279,22 @@ export default function Search({ api, revision, notify, refresh, authenticated =
         const isRegistered = owned.has(isbn13) || result?.registered;
         const liked = likedIds.has(isbn13);
         const shelfBook = isbn13 && shelf.data.find(item => item.isbn13?.trim() === isbn13);
-        const showDetails = () => openBook?.(shelfBook || book);
-        return (
-        <article className="book-card" key={`${book.isbn13}-${index}`}><Cover className="book-cover" src={book.cover} title={book.title} />
-          {isbn13 && <BookLikeButton className="search-like" title={book.title} pressed={liked}
+        return <BookListRow key={`${book.isbn13}-${index}`} book={book}
+          onOpen={openBook && (() => openBook(shelfBook || book))}
+          details={<AverageBookRating rating={ratingOf(book)} />}
+          feedback={<>
+            {result && <p className={`book-add-result${result.error ? ' book-add-error' : ''}`}
+              role={result.error ? 'alert' : 'status'}>{result.message}</p>}
+            {!isbn13 && <p className="book-add-result">ISBN 정보가 없어 추가할 수 없어요.</p>}
+          </>}>
+          <button type="button" className={`btn-secondary btn-sm${isRegistered ? ' book-registered' : ''}`}
+            disabled={adding !== null || !isbn13 || isRegistered || shelf.loading || !!shelf.error} onClick={() => add(isbn13)}>
+            {!authenticated ? '로그인하고 담기' : adding === isbn13 ? '추가 중…' : isRegistered ? '✓ 내 책장에 있음'
+              : isbn13 && shelf.loading ? '책장 확인 중…' : isbn13 && shelf.error ? '보유 여부 확인 필요' : '+ 내 책장에 추가'}
+          </button>
+          {isbn13 && <BookLikeButton title={book.title} pressed={liked}
             disabled={liking !== null || likes.loading || !!likes.error} onClick={() => toggleLike(isbn13)} />}
-          <div className="book-info"><button className="book-title title-link" onClick={showDetails}>{book.title}</button>
-            <div className="book-author book-byline">{[book.author, book.publisher].filter(Boolean).join(' | ')}</div>
-            <AverageBookRating rating={ratingOf(book)} /><div className="book-actions">
-              <p className={`book-add-result book-add-feedback${result?.error ? ' book-add-error' : ''}`}
-                role={result?.error ? 'alert' : 'status'}>{result?.message}</p>
-              <div className="book-action-buttons">
-                <button className={`btn-secondary btn-sm${isRegistered ? ' book-registered' : ''}`} disabled={adding !== null || !isbn13 || isRegistered || shelf.loading || !!shelf.error} onClick={() => add(isbn13)}>
-                  {!authenticated ? '로그인하고 담기' : adding === isbn13 ? '추가 중…' : isRegistered ? '✓ 내 책장에 있음' : isbn13 && shelf.loading ? '책장 확인 중…' : isbn13 && shelf.error ? '보유 여부 확인 필요' : '+ 내 책장에 추가'}</button>
-                {openBook && <button className="btn-secondary btn-sm" onClick={showDetails}>상세 보기</button>}
-              </div>
-              {!isbn13 && <p className="book-add-result">ISBN 정보가 없어 추가할 수 없어요.</p>}
-            </div></div></article>);
+        </BookListRow>;
       })}</div>
     {authenticated && state.searched && !state.loading && (manualOpen
       ? <ManualBookForm api={api} notify={notify} refresh={refresh} onClose={() => setManualOpen(false)} />

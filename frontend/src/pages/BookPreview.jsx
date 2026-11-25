@@ -59,16 +59,21 @@ function Preview({ book, reader, api, authenticated, revision, back, ...props })
   if (owned) return reader(owned);
   return <section className="book-preview">
     <button className="back-button" onClick={back}>← 이전 화면으로</button>
-    <Heading title={title} />
-    <div className="reader-author">{info.author || book.author || unknownDetail}</div>
-    <div className="reader-average-rating"><AverageBookRating rating={rating.averageRating} /></div>
+    <div className="preview-heading">
+      <Heading title={title} />
+      <div className="reader-author">{info.author || book.author || unknownDetail}</div>
+      <div className="reader-average-rating">
+        <AverageBookRating rating={rating.averageRating}
+          fallback={<span className="preview-rating-hint">책을 읽고 별점을 남겨보세요.</span>} />
+      </div>
+    </div>
     <div className="preview-information">
       <div className="reader-cover-stack">
         <Cover className="reader-cover" src={info.cover || book.cover} title={title} />
         <BookRating api={api} bookId={authenticated ? ratingBookId : undefined} rating={rating}
           notify={props.notify} refresh={props.refresh} />
       </div>
-      <div>
+      <div className="preview-details">
         <dl className="preview-metadata">
           <div><dt>출판사</dt><dd>{info.publisher || book.publisher || unknownDetail}</dd></div>
           <div><dt>전체 페이지</dt><dd>{pages > 0 ? `${pages}쪽` : unknownDetail}</dd></div>

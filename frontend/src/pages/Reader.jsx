@@ -240,7 +240,15 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
         </div>
       </div>
     </div>
-      <div className="book-information"><h2>책 정보</h2><dl><div><dt>저자</dt><dd>{book.author || '정보 없음'}</dd></div><div><dt>출판사</dt><dd>{book.publisher || '정보 없음'}</dd></div><div><dt>ISBN</dt><dd>{book.isbn13 || '정보 없음'}</dd></div><div><dt>총 페이지</dt><dd>{progress.total ?? '정보 없음'}</dd></div></dl></div>
+      <div className="book-information">
+        <h2>책 정보</h2>
+        <dl>
+          <div><dt>저자</dt><dd>{book.author || '정보 없음'}</dd></div>
+          <div><dt>출판사</dt><dd>{book.publisher || '정보 없음'}</dd></div>
+          <div className="book-isbn"><dt>ISBN</dt><dd>{book.isbn13 || '정보 없음'}</dd></div>
+          <div><dt>총 페이지</dt><dd>{progress.total ?? '정보 없음'}</dd></div>
+        </dl>
+      </div>
       <PrivateBookMemo userId={userId} isbn13={book.isbn13} bookId={book.bookId} totalPages={book.totalPages} /></div>
       <div className="reader-main"><div className="section-card">
         <div className="review-list-toolbar book-list-controls">
