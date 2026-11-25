@@ -29,6 +29,8 @@ services:
         sync: false
       - key: Nl__CertKey
         sync: false
+      - key: Data4Library__AuthKey
+        sync: false
       - key: Google__ClientId
         sync: false
       - key: Google__ClientSecret
