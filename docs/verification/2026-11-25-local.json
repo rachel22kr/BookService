@@ -1,0 +1,117 @@
+{
+  "checks": [
+    {
+      "name": "near clamps forged currentPage to stored page",
+      "pass": true
+    },
+    {
+      "name": "timeline clamps forged page",
+      "pass": true
+    },
+    {
+      "name": "closest clamps forged page",
+      "pass": true
+    },
+    {
+      "name": "spoiler previews exclude content",
+      "pass": true
+    },
+    {
+      "name": "unread comments blocked without reveal",
+      "pass": true
+    },
+    {
+      "name": "explicit reveal permits unread review",
+      "pass": true
+    },
+    {
+      "name": "user without shelf cannot reveal",
+      "pass": true
+    },
+    {
+      "name": "initial app session issued",
+      "pass": true
+    },
+    {
+      "name": "new app session reads durable manual completion",
+      "pass": true,
+      "detail": {
+        "freshDbConnection": true,
+        "freshAuthService": true,
+        "googleOAuthNotTested": true
+      }
+    },
+    {
+      "name": "HTTP missing token is 401",
+      "pass": true
+    },
+    {
+      "name": "HTTP reveal without confirmed=true is 400",
+      "pass": true
+    },
+    {
+      "name": "completed book permits whole review timeline",
+      "pass": true
+    },
+    {
+      "name": "page-based completion persisted",
+      "pass": true
+    },
+    {
+      "name": "reopening restores unread restriction",
+      "pass": true
+    },
+    {
+      "name": "HTTP near denies unread content",
+      "pass": true
+    },
+    {
+      "name": "HTTP timeline denies unread content",
+      "pass": true
+    },
+    {
+      "name": "HTTP closest denies unread content",
+      "pass": true
+    },
+    {
+      "name": "HTTP unread comments denied",
+      "pass": true
+    },
+    {
+      "name": "HTTP explicit reveal succeeds",
+      "pass": true
+    },
+    {
+      "name": "rating denied at page zero",
+      "pass": true
+    },
+    {
+      "name": "rating allowed before writing any review",
+      "pass": true
+    },
+    {
+      "name": "rating rejects halfStars outside 1..10",
+      "pass": true
+    },
+    {
+      "name": "removing rating retains review",
+      "pass": true
+    },
+    {
+      "name": "memo isolated by authenticated user",
+      "pass": true
+    },
+    {
+      "name": "another user cannot delete memo",
+      "pass": true
+    },
+    {
+      "name": "memo save requires own shelf",
+      "pass": true
+    }
+  ],
+  "environment": {
+    "db": "isolated PostgreSQL 18",
+    "production": false
+  }
+}

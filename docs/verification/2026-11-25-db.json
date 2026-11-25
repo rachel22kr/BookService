@@ -1,0 +1,69 @@
+{
+  "capacity": [
+    {
+      "version": "18.6 (Debian 18.6-1.pgdg12+2)",
+      "database_bytes": "9074367"
+    }
+  ],
+  "tables": [
+    {
+      "table_name": "BookRatings",
+      "total_bytes": "8192"
+    },
+    {
+      "table_name": "MonthlyPopularBooks",
+      "total_bytes": "16384"
+    },
+    {
+      "table_name": "PrivateBookMemos",
+      "total_bytes": "24576"
+    },
+    {
+      "table_name": "Reviews",
+      "total_bytes": "65536"
+    },
+    {
+      "table_name": "UserBooks",
+      "total_bytes": "98304"
+    }
+  ],
+  "memoColumns": [
+    {
+      "column_name": "Id",
+      "data_type": "integer",
+      "character_maximum_length": null
+    },
+    {
+      "column_name": "UserId",
+      "data_type": "integer",
+      "character_maximum_length": null
+    },
+    {
+      "column_name": "BookId",
+      "data_type": "integer",
+      "character_maximum_length": null
+    },
+    {
+      "column_name": "Content",
+      "data_type": "text",
+      "character_maximum_length": null
+    },
+    {
+      "column_name": "Page",
+      "data_type": "integer",
+      "character_maximum_length": null
+    },
+    {
+      "column_name": "CreatedAt",
+      "data_type": "timestamp with time zone",
+      "character_maximum_length": null
+    }
+  ],
+  "memoStats": [
+    {
+      "count": 0,
+      "max_content_bytes": null
+    }
+  ],
+  "monthlyCache": []
+}
