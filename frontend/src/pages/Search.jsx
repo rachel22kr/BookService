@@ -31,7 +31,7 @@ function fitGenrePanel(menu) {
   panel.style.setProperty('--genre-space', `${Math.max(0, opensUp ? above : below)}px`);
 }
 
-export default function Search({ api, revision, notify, refresh, authenticated = true, requireLogin, openBook, cache }) {
+export default function Search({ api, revision, notify, refresh, authenticated = true, requireLogin, openBook, cache, recommendationCache }) {
   const shelf = useResource(signal => authenticated ? api.shelf(signal) : Promise.resolve([]), [api, revision, authenticated]);
   // Match the server: trim only; do not remove hyphens or convert ISBN-10.
   const owned = useMemo(() => new Set(shelf.data.map(book => book.isbn13?.trim()).filter(Boolean)), [shelf.data]);
@@ -303,7 +303,8 @@ export default function Search({ api, revision, notify, refresh, authenticated =
     <section className="recommend browse-recommendations" aria-labelledby="browse-recommendations-title">
       {authenticated
         ? <Recommendations api={api} revision={revision} notify={notify} refresh={refresh} authenticated={authenticated}
-            requireLogin={requireLogin} openBook={openBook} shelf={shelf} showProfile={false} headingId="browse-recommendations-title" />
+            requireLogin={requireLogin} openBook={openBook} shelf={shelf} cache={recommendationCache}
+            showProfile={false} headingId="browse-recommendations-title" />
         : <><div className="section-heading"><h2 id="browse-recommendations-title">추천 도서</h2></div>
           <Empty>{RECOMMENDATION_LOGIN_MESSAGE}</Empty></>}
     </section>

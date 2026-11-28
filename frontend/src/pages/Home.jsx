@@ -47,10 +47,11 @@ const RECOMMENDATION_ORDERS = [
   ['popular', '인기순'], ['shelfCount', '책장에 많이 담은 순'], ['likeCount', '하트 많은 순'], ['averageRating', '별점순'],
 ];
 
-export function Recommendations({ api, revision, shelf, openBook, showProfile = true, headingId, compact = false, ...props }) {
+export function Recommendations({ api, revision, shelf, openBook, cache, showProfile = true, headingId, compact = false, ...props }) {
   const profile = useResource(signal => showProfile ? api.taste(signal) : Promise.resolve(null), [api, revision, showProfile]);
-  const [sort, setSort] = useState('popular');
-  const [filters, setFilters] = useState(emptyFilters);
+  const [sort, setSort] = useState(cache?.sort ?? 'popular');
+  const [filters, setFilters] = useState(cache?.filters ?? emptyFilters);
+  useEffect(() => { if (cache) Object.assign(cache, { sort, filters }); }, [cache, sort, filters]);
   const { genre, shelfCount, likeCount, averageRating } = filters;
   const recommendations = useResource(signal => api.recommendations(signal, sort, genre), [api, revision, sort, genre]);
   // 읽고 싶은 책(하트): 누른 결과는 서버 재조회 없이 바로 반영 (ISBN13 → bookId, 취소했으면 null)
