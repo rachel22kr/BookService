@@ -1,18 +1,53 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Cover, Empty, Loading, Heading } from '../components/UI.jsx';
 import { useResource } from '../useResource.js';
 import { addShelfBook } from '../components/AddShelfButton.jsx';
 import ConfirmationDialog from '../components/ConfirmationDialog.jsx';
 import BookLikeButton from '../components/BookLikeButton.jsx';
+import { BOOK_GENRES } from '../components/ManualBookForm.jsx';
 
-function monthLabel(month) {
-  const [year, value] = (month || '').split('-');
-  return year && value ? `${year}년 ${Number(value)}월` : '';
-}
+const TABS = [
+  ['daily', '일간'], ['monthly', '월간'], ['yearly', '연간'], ['steady', '스테디셀러'],
+  ['domestic', '국내'], ['foreign', '해외'], ['genre', '장르별'],
+];
 
-// 월간 도서: 지난달 전국 도서관 대출 순위 (도서관 정보나루)
-export default function MonthlyBooks({ api, revision, refresh, notify, authenticated, userId, requireLogin, openBook }) {
-  const monthly = useResource(signal => api.monthlyBooks(signal), [api]);
+export default function BestBooks({ api, revision, refresh, notify, authenticated, userId, requireLogin, openBook, cache }) {
+  const [tab, setTab] = useState(cache?.tab || 'monthly');
+  const [genre, setGenre] = useState(cache?.genre || '');
+  const [genreOpen, setGenreOpen] = useState(false);
+  const genreMenu = useRef(null);
+  const genreTrigger = useRef(null);
+  const activeGenre = tab === 'genre' ? genre : '';
+  const ranking = useResource(signal => api.bestBooks(tab, activeGenre, signal), [api, tab, activeGenre]);
+  useEffect(() => { if (cache) Object.assign(cache, { tab, genre }); }, [cache, tab, genre]);
+
+  useEffect(() => {
+    if (!genreOpen) return;
+    const menu = genreMenu.current;
+    (menu.querySelector('[aria-pressed="true"]') ?? menu.querySelector('.best-genre-menu button'))?.focus();
+    function closeOutside(event) {
+      if (!menu.contains(event.target)) setGenreOpen(false);
+    }
+    document.addEventListener('pointerdown', closeOutside);
+    return () => document.removeEventListener('pointerdown', closeOutside);
+  }, [genreOpen]);
+
+  function selectGenre(value) {
+    setGenre(value);
+    setTab('genre');
+    setGenreOpen(false);
+    genreTrigger.current?.focus();
+  }
+
+  function navigateTabs(event, index) {
+    const step = { ArrowRight: 1, ArrowLeft: -1, Home: -index, End: TABS.length - 1 - index }[event.key];
+    if (step === undefined) return;
+    event.preventDefault();
+    const next = (index + step + TABS.length) % TABS.length;
+    setGenreOpen(false);
+    if (TABS[next][0] !== 'genre') setTab(TABS[next][0]);
+    event.currentTarget.closest('[role="tablist"]').querySelectorAll('[role="tab"]')[next].focus();
+  }
   const shelf = useResource(signal => authenticated ? api.shelf(signal) : Promise.resolve([]), [api, revision, authenticated]);
   const likes = useResource(signal => authenticated ? api.likes(signal) : Promise.resolve([]), [api, revision, authenticated]);
   // 이 화면에서 바로 담고 뺀 책·누른 하트는 서버 재조회 없이 반영 (ISBN13 → bookId, 뺐으면 null)
@@ -84,20 +119,51 @@ export default function MonthlyBooks({ api, revision, refresh, notify, authentic
       notify?.(e?.message || '좋아요를 처리하지 못했어요. 다시 시도해주세요.', true);
     } finally { setLiking(null); }
   }
-  const { month, books = [] } = monthly.data || {};
-  return <section className="monthly-page">
-    <Heading title="월간 도서">
-      {month ? `${monthLabel(month)} 전국 도서관에서 가장 많이 빌린 책이에요.` : '지난달 전국 도서관에서 가장 많이 빌린 책이에요.'}
-    </Heading>
-    {monthly.loading ? <Loading>월간 인기 도서를 불러오는 중이에요…</Loading>
-      : monthly.error ? <Empty error onRetry={monthly.retry}>{monthly.error}</Empty>
-      : !books.length ? <Empty>아직 월간 인기 도서가 없어요.</Empty>
-      : <ol className="monthly-list" aria-label={`${monthLabel(month)} 인기 도서 순위`}>
+  const { period, books = [] } = ranking.data || {};
+  return <section className="best-page">
+    <Heading title="베스트">전국 공공도서관에서 많이 빌린 책이에요.</Heading>
+    <div className="shelf-tabs best-tabs" role="tablist" aria-label="베스트 순위">
+      {TABS.map(([value, label], index) => {
+        const tabProps = {
+          id: `best-tab-${value}`, 'aria-controls': 'best-ranking',
+          tabIndex: tab === value ? 0 : -1, 'aria-selected': tab === value,
+          onKeyDown: event => navigateTabs(event, index),
+        };
+        if (value !== 'genre') return <button type="button" role="tab" key={value} {...tabProps} onClick={() => {
+          setGenreOpen(false);
+          setTab(value);
+        }}>{label}</button>;
+        return <div className="best-genre-tab" key={value} ref={genreMenu} role="presentation"
+          onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setGenreOpen(false); }}
+          onKeyDown={event => {
+            if (event.key === 'Escape' && genreOpen) {
+              event.preventDefault();
+              setGenreOpen(false);
+              genreTrigger.current?.focus();
+            }
+          }}>
+          <button type="button" role="tab" {...tabProps} ref={genreTrigger} aria-expanded={genreOpen}
+            onClick={() => setGenreOpen(open => !open)}>{label}<span className="best-genre-caret" aria-hidden="true" /></button>
+          {genreOpen && <div className="best-genre-menu" role="group" aria-label="베스트 장르">
+            {BOOK_GENRES.map(option => <button type="button" key={option} aria-pressed={tab === 'genre' && genre === option}
+              onClick={() => selectGenre(option)}>{option}</button>)}
+          </div>}
+        </div>;
+      })}
+    </div>
+    <div role="tabpanel" className="best-ranking" id="best-ranking" aria-labelledby={`best-tab-${tab}`}>
+    <div className="best-ranking-header">
+      <p>{period ?? ''}{tab === 'foreign' && ' · 해외 출판 원서'}{activeGenre && ` · ${activeGenre}`}</p>
+    </div>
+    {ranking.loading ? <Loading>인기 도서를 불러오는 중이에요…</Loading>
+      : ranking.error ? <Empty error onRetry={ranking.retry}>{ranking.error}</Empty>
+      : !books.length ? <Empty>이 순위에 표시할 도서가 없어요.</Empty>
+      : <ol className="monthly-list" aria-label={period || '인기 도서 순위'}>
         {books.map(book => <li key={book.rank} className="monthly-item">
           <span className={`monthly-rank${book.rank <= 3 ? ' monthly-rank-top' : ''}`} aria-label={`${book.rank}위`}>{book.rank}</span>
           <Cover className="monthly-cover" src={book.cover} title={book.title} />
           <div className="monthly-info">
-            <button type="button" className="book-title title-link" onClick={() => openBook?.(book)}>{book.title}</button>
+            <button type="button" className="book-title title-link" onClick={() => openBook?.(book)}><span>{book.title}</span></button>
             <div className="book-author book-byline">{[book.author, book.publisher].filter(Boolean).join(' | ')}</div>
             <div className="monthly-meta">{[book.genre, book.loanCount > 0 && `대출 ${book.loanCount.toLocaleString()}회`].filter(Boolean).join(' · ')}</div>
           </div>
@@ -116,6 +182,7 @@ export default function MonthlyBooks({ api, revision, refresh, notify, authentic
           </div>
         </li>)}
       </ol>}
+    </div>
     {confirmRemove && <ConfirmationDialog title="내 책장에서 뺄까요?" confirmLabel="빼기" confirmClass="btn-danger"
       busy={shelving !== null} pendingLabel="빼는 중…"
       cancel={() => setConfirmRemove(null)} confirm={() => toggleShelf(confirmRemove, true)}

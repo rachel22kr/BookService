@@ -38,7 +38,7 @@ export default function Auth({ api, onLogin }) {
         <img src={googleLogo} width="20" height="20" alt="" />
         <span>{busy ? 'Google 로그인 중…' : 'Google로 로그인'}</span>
       </button>
-      <p className="auth-signup-note">처음이신가요? Google로 로그인하면 계정이 자동으로 만들어져요.</p>
+      <p className="auth-signup-note">처음이신가요? <span>Google로 로그인하면 계정이 자동으로 만들어져요.</span></p>
       {error && <p className="error" role="alert">{error}</p>}
     </div>
   </div>;

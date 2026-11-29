@@ -1,3 +1,6 @@
+import { BEST_TABS } from "./monthly/Services/BestBookService";
+import { RECOMMENDATION_SORTS } from "./taste/Dtos/TasteDto";
+
 // Swashbuckle(AddSwaggerGen) 대체 - OpenAPI 문서
 // /swagger 에서 UI, /swagger/v1/swagger.json 에서 문서 확인
 
@@ -24,24 +27,19 @@ export const swaggerDocument = {
   openapi: "3.0.1",
   info: { title: "MemoApp", version: "1.0" },
   paths: {
-    "/api/memos/{bookId}": {
-      get: { tags: ["PrivateMemos"], parameters: [bookIdPath],
-        description: "로그인 계정의 메모 목록과 초안 및 version 조회. 다른 계정의 메모는 반환하지 않음.",
-        responses: ok({ type: "object", properties: { version: int, memos: { type: "array", items: ref("PrivateMemo") }, draft: { ...ref("PrivateMemo"), nullable: true } } }) },
-      put: { tags: ["PrivateMemos"], parameters: [bookIdPath],
-        description: "version을 비교하여 draft/save/delete/import 수행. 충돌은 409. save는 같은 id를 수정하고 초안을 정리함. import는 같은 id를 중복 생성하지 않음.",
-        requestBody: json({ type: "object", required: ["version", "type"], properties: {
-          version: int, type: { type: "string", enum: ["draft", "save", "delete", "import"] },
-          memo: ref("PrivateMemo"), id: str, memos: { type: "array", maxItems: 100, items: ref("PrivateMemo") }, draft: ref("PrivateMemo"),
-        } }), responses: { ...ok(), 400: { description: "잘못된 메모" }, 401: { description: "로그인 필요" }, 409: { description: "다른 화면에서 변경됨. 입력 보존 후 최신 버전 조회" } } },
+    "/api/memos": {
+      get: { tags: ["PrivateBookMemo"], description: "현재 계정의 서버 저장 메모를 도서 정보와 함께 묶어서 조회. 초안 제외, 책장에서 제거한 도서도 포함.",
+        responses: { ...ok({ type: "array", items: { type: "object", properties: { bookKey: str, book: { type: "object" }, memos: { type: "array", items: ref("MemoStateItem") } } } }), 401: { description: "로그인 필요" } } },
+    },
+    "/api/memos/{bookId}/state": {
+      get: { tags: ["PrivateBookMemo"], parameters: [bookIdPath], description: "도서 상세의 서버 메모 목록·초안·수정 버전을 한 스냅샷으로 조회.", responses: ok(ref("MemoState")) },
     },
     "/api/review-submissions": {
-      post: { tags: ["Review"], description: "공개 한줄평과 책별 별점을 단일 트랜잭션으로 등록. requestId 재사용 시 같은 결과 반환. content가 비면 별점만, halfStars가 null이면 기존 별점 유지.",
-        requestBody: json({ type: "object", required: ["requestId", "bookId", "content"], properties: {
-          requestId: { type: "string", format: "uuid" }, bookId: int, page: { ...int, nullable: true }, content: { type: "string", maxLength: 50 },
-          halfStars: { ...int, minimum: 1, maximum: 10, nullable: true },
-        } }), responses: { ...ok({ type: "object", properties: { review: { ...ref("ReviewDto"), nullable: true }, rating: { type: "object", properties: { myRating: { type: "number", nullable: true }, averageRating: { type: "number", nullable: true } } } } }),
-          400: { description: "입력 또는 페이지 검증 실패" }, 401: { description: "로그인 필요" }, 403: { description: "별점 평가 자격 없음" }, 409: { description: "동일 requestId에 다른 입력" } } },
+      post: { tags: ["Review"], description: "한줄평과 책별 별점을 단일 트랜잭션으로 등록. 한줄평만 또는 별점만 등록 가능. 같은 requestId와 입력의 재시도는 중복 생성 없이 같은 결과 반환.",
+        requestBody: { required: true, ...json({ type: "object", required: ["requestId", "bookId", "content"], properties: {
+          requestId: { type: "string", format: "uuid" }, bookId: int, page: { ...int, nullable: true }, content: { type: "string", maxLength: 50 }, halfStars: { ...int, minimum: 1, maximum: 10, nullable: true },
+        } }) }, responses: { ...ok({ type: "object", properties: { review: { type: "object", nullable: true }, rating: { type: "object", properties: { myRating: { type: "number", nullable: true }, averageRating: { type: "number", nullable: true } } } } }),
+          400: { description: "내용·페이지·별점 오류" }, 401: { description: "로그인 필요" }, 403: { description: "책장·진행도 조건 미충족" }, 409: { description: "동일 요청 키의 입력 변경" } } },
     },
     "/api/auth/oauth/google/start": {
       get: {
@@ -118,8 +116,53 @@ export const swaggerDocument = {
         responses: ok(ref("MyBookDto")),
       },
     },
+    "/api/memos/{bookId}": {
+      parameters: [bookIdPath],
+      put: { tags: ["PrivateBookMemo"], description: "version을 비교해 메모 생성·수정·삭제, 초안 저장, 브라우저 메모 가져오기 수행. 충돌은 409이며 클라이언트 입력을 보존해야 함. 목록과 같은 PrivateBookMemos 데이터 사용.",
+        requestBody: { required: true, ...json({ type: "object", required: ["version", "type"], properties: {
+          version: int, type: { type: "string", enum: ["save", "draft", "delete", "import"] }, memo: ref("MemoStateItem"), id: str,
+          memos: { type: "array", maxItems: 100, items: ref("MemoStateItem") }, draft: ref("MemoStateItem"),
+        } }) }, responses: { ...ok(ref("MemoState")), 400: { description: "잘못된 내용·페이지" }, 403: { description: "새 메모·초안은 책장 등록 필요" }, 404: { description: "도서·소유한 메모 없음" }, 409: { description: "다른 화면의 변경으로 인한 버전 충돌" } } },
+      get: {
+        tags: ["PrivateBookMemo"],
+        description: "로그인한 작성자의 도서별 메모 목록",
+        responses: { ...ok(arrayOf("PrivateBookMemoDto")), 401: { description: "로그인 필요" } },
+      },
+      post: {
+        tags: ["PrivateBookMemo"],
+        description: "내 책장에 담긴 책에 작성자 전용 메모 저장",
+        requestBody: { required: true, ...json({
+          type: "object", required: ["content"], properties: { content: str, page: { ...int, minimum: 1, nullable: true } },
+        }) },
+        responses: {
+          201: { description: "저장됨", ...json(ref("PrivateBookMemoDto")) },
+          400: { description: "입력값 오류" },
+          401: { description: "로그인 필요" },
+          403: { description: "내 책장에 없는 책" },
+        },
+      },
+    },
+    "/api/memos/{bookId}/{memoId}": {
+      delete: {
+        tags: ["PrivateBookMemo"],
+        parameters: [bookIdPath, { name: "memoId", in: "path", required: true, schema: int }],
+        responses: {
+          204: { description: "삭제됨" },
+          401: { description: "로그인 필요" },
+          404: { description: "내 메모를 찾을 수 없음" },
+        },
+      },
+    },
     "/api/library/popularity": {
       get: { tags: ["Library"], description: "ISBN별 책장에 담은 독자 수·하트 수 (isbn=쉼표 구분, 최대 50권)", parameters: [strQuery("isbn", true)], responses: ok({ type: "object" }) },
+    },
+    "/api/best": {
+      get: {
+        tags: ["Monthly"],
+        description: "통합 베스트 대출 순위 (도서관 정보나루, 최대 50권)",
+        parameters: [{ name: "tab", in: "query", schema: { type: "string", enum: BEST_TABS, default: "monthly" } }, strQuery("genre")],
+        responses: ok(ref("BestBooksDto")),
+      },
     },
     "/api/monthly": {
       get: { tags: ["Monthly"], description: "지난달 도서관 인기 대출 도서 순위 (도서관 정보나루, 최대 50권)", responses: ok(ref("MonthlyBooksDto")) },
@@ -192,7 +235,11 @@ export const swaggerDocument = {
       },
     },
     "/api/taste/recommendations": {
-      get: { tags: ["Taste"], parameters: [intQuery("take", 10)], responses: ok(arrayOf("RecommendationDto")) },
+      get: {
+        tags: ["Taste"],
+        parameters: [intQuery("take", 10), strQuery("genre"), { name: "sort", in: "query", schema: { type: "string", enum: RECOMMENDATION_SORTS, default: "popular" } }],
+        responses: ok(arrayOf("RecommendationDto")),
+      },
     },
     "/api/Review/{reviewId}/reactions/{type}": {
       put: { tags: ["Review"], description: "반응 추가 (이미 눌렀으면 그대로)", parameters: reactionPath, responses: ok(ref("ReactionSummaryDto")) },
@@ -201,12 +248,26 @@ export const swaggerDocument = {
   },
   components: {
     schemas: {
+      MemoStateItem: { type: "object", required: ["id", "content", "page"], properties: { id: str, content: { type: "string", maxLength: 5000 }, page: { ...int, minimum: 1, nullable: true }, updatedAt: date } },
+      MemoState: { type: "object", properties: { version: int, draft: { ...ref("MemoStateItem"), nullable: true }, memos: { type: "array", items: ref("MemoStateItem") } } },
+      PrivateBookMemoDto: {
+        type: "object",
+        properties: { id: int, bookId: int, content: str, page: { ...int, nullable: true }, createdAt: date },
+      },
       MonthlyBooksDto: {
         type: "object",
         properties: {
           month: str,
-          books: { type: "array", items: { type: "object", properties: { rank: int, isbn13: str, title: str, author: str, publisher: str, cover: str, genre: str, loanCount: int } } },
+          books: arrayOf("RankedBookDto"),
         },
+      },
+      BestBooksDto: {
+        type: "object",
+        properties: { period: str, books: arrayOf("RankedBookDto") },
+      },
+      RankedBookDto: {
+        type: "object",
+        properties: { rank: int, isbn13: str, title: str, author: str, publisher: str, cover: str, genre: str, loanCount: int },
       },
       OAuthExchangeDto: { type: "object", properties: { code: str } },
       UserDto: { type: "object", properties: { id: int, name: str, email: str, createdAt: date } },
@@ -255,7 +316,6 @@ export const swaggerDocument = {
           publisher: strNull, isbn13: strNull, likedAt: date, inShelf: { type: "boolean" },
         },
       },
-      PrivateMemo: { type: "object", required: ["id", "content", "page"], properties: { id: { type: "string", maxLength: 100 }, content: { type: "string", maxLength: 5000 }, page: { ...int, nullable: true, minimum: 1 }, updatedAt: date } },
       CreateReviewDto: { type: "object", properties: { bookId: int, page: int, content: str } },
       UpdateReviewDto: { type: "object", properties: { page: int, content: str } },
       SpoilerReviewPreviewDto: { type: "object", properties: { id: int, page: int } },
@@ -283,8 +343,9 @@ export const swaggerDocument = {
       RecommendationDto: {
         type: "object",
         properties: {
-          bookId: int, title: str, author: str, publisher: strNull, cover: strNull, isbn13: str, totalPages: int,
+          bookId: { ...int, nullable: true }, title: str, author: str, publisher: strNull, cover: strNull, isbn13: str, totalPages: int,
           genre: strNull, score: { type: "number" }, reasons: { type: "array", items: str },
+          shelfCount: int, likeCount: int, reactionCount: int, averageRating: { type: "number", nullable: true },
         },
       },
       ReactionSummaryDto: {

@@ -34,6 +34,13 @@ export function genreFromKdc(kdc: string | null | undefined): string | null {
   return MAIN_CLASS[main] ?? null;
 }
 
+export function loanQueryForGenre(genre: string): Record<string, string> | undefined {
+  if (genre === "경제·경영") return { dtl_kdc: "32" };
+  if (Object.values(LITERATURE_FORM).includes(genre)) return { kdc: "8" };
+  const mainClass = Object.entries(MAIN_CLASS).find(([, label]) => label === genre);
+  if (mainClass) return { kdc: mainClass[0] };
+}
+
 // 국립중앙도서관 서지정보에서 장르 계산에 쓸 분류 번호
 // 실제 응답은 KDC가 비어 있는 경우가 많아 아래 순서로 대신 씀 (2026-11-13 실제 응답 확인)
 // 1. KDC ("813.7")

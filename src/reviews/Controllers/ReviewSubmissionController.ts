@@ -9,10 +9,11 @@ import { BookRatingService } from "../../books/Services/BookRatingService";
 // A single transaction and a persisted request key cover lost responses and retries.
 export function ReviewSubmissionController(db: AppDbContext, authorize: RequestHandler): Router {
   const router = Router();
+  router.use((_req, res, next) => { res.set("Cache-Control", "no-store"); next(); });
   router.post("/", authorize, action(async (req, res) => {
     const body = req.body;
     if (!body || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.requestId)
-      || !Number.isSafeInteger(body.bookId) || body.bookId < 1
+      || !Number.isSafeInteger(body.bookId) || body.bookId < 1 || body.bookId > 2147483647
       || typeof body.content !== "string" || body.content.length > 1000
       || (body.content.trim() && (!Number.isSafeInteger(body.page) || body.page < 1))
       || (body.halfStars != null && (!Number.isInteger(body.halfStars) || body.halfStars < 1 || body.halfStars > 10))

@@ -57,11 +57,18 @@ export function createApi(token, onExpired, isCurrent = () => true) {
     taste: (signal) => request('/api/taste/me', { signal }),
     genres: (signal) => request('/api/taste/genres', { signal }),
     saveGenres: (genres) => request('/api/taste/me/genres', { method: 'PUT', body: { genres } }),
-    recommendations: (signal) => request('/api/taste/recommendations', { signal }),
+    recommendations: (signal, sort, genre) => {
+      const query = new URLSearchParams();
+      if (sort !== undefined) { query.set('take', '50'); query.set('sort', sort); }
+      if (genre) query.set('genre', genre);
+      return request(`/api/taste/recommendations${query.size ? `?${query}` : ''}`, { signal });
+    },
     popularityByIsbn: (isbns, signal) => request(`/api/library/popularity?isbn=${encodeURIComponent(isbns.join(','))}`, { signal }),
     ratingsByIsbn: (isbns, signal) => request(`/api/ratings?isbn=${encodeURIComponent(isbns.join(','))}`, { signal }),
-    memos: (id, signal) => request('/api/memos/' + id, { signal }),
+    memoHistory: (signal) => request('/api/memos', { signal }),
+    memos: (id, signal) => request('/api/memos/' + id + '/state', { signal }),
     changeMemo: (id, body) => request('/api/memos/' + id, { method: 'PUT', body }),
+    deleteMemo: (bookId, memoId) => request('/api/memos/' + bookId + '/' + memoId, { method: 'DELETE' }),
     submitReview: (body) => request('/api/review-submissions', { method: 'POST', body }),
     bookRating: (id, signal) => request(`/api/ratings/${id}`, { signal }),
     saveBookRating: (id, halfStars) => request(`/api/ratings/${id}`, { method: 'PUT', body: { halfStars } }),
@@ -76,6 +83,11 @@ export function createApi(token, onExpired, isCurrent = () => true) {
       return request(`/api/library/search?${query.join('&')}`, { signal });
     },
     monthlyBooks: (signal) => request('/api/monthly', { signal }),
+    bestBooks: (tab, genre, signal) => {
+      const query = new URLSearchParams({ tab });
+      if (genre) query.set('genre', genre);
+      return request(`/api/best?${query}`, { signal });
+    },
     browse: (region, genre, signal) => request(`/api/library/browse?region=${encodeURIComponent(region)}&genre=${encodeURIComponent(genre)}`, { signal }),
     add: (isbn13) => request('/api/mybooks', { method: 'POST', body: { isbn13 } }),
     registerBook: (body) => request('/api/library/books', { method: 'POST', body }),

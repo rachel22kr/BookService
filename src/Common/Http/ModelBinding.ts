@@ -9,6 +9,7 @@ import { randomBytes } from "crypto";
 
 export type FieldType = "int" | "string" | "string?" | "boolean?";
 export type Schema = Record<string, FieldType>;
+type BodySchema = Record<string, FieldType | "int?">;
 
 type Errors = Record<string, string[]>;
 
@@ -42,7 +43,7 @@ function pascal(name: string): string {
 }
 
 // JSON 본문 바인딩 (DTO 기본값은 defaults로 전달)
-export function bindBody<T>(req: Request, schema: Schema, defaults: T): T {
+export function bindBody<T>(req: Request, schema: BodySchema, defaults: T): T {
   if (!req.is("application/json")) {
     throw new ModelBindingError({}, 415);
   }
@@ -61,7 +62,11 @@ export function bindBody<T>(req: Request, schema: Schema, defaults: T): T {
     const key = findKey(body, field);
     if (key !== undefined) {
       const raw = body[key];
-      if (type === "int") {
+      if (type === "int" || type === "int?") {
+        if (raw === null && type === "int?") {
+          result[field] = null;
+          continue;
+        }
         const n = toInt(raw);
         if (n === undefined) {
           errors[`$.${field}`] = [`The JSON value could not be converted to System.Int32. Path: $.${field}`];

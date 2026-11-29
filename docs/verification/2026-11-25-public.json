@@ -1,0 +1,44 @@
+[
+  {
+    "path": "/",
+    "status": 200,
+    "ms": 12735,
+    "preview": "<!doctype html>\n<html lang=\"ko\">\n  <head>\n    <meta charset=\"UTF-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n    <meta name=\"theme-color\" content=\"#08716b\" />\n  "
+  },
+  {
+    "path": "/api/monthly",
+    "status": 503,
+    "ms": 184,
+    "message": "월간 인기 도서를 아직 불러오지 못했어요. 잠시 후 다시 시도해주세요."
+  },
+  {
+    "path": "/api/best?tab=monthly",
+    "status": 503,
+    "ms": 179,
+    "message": "월간 인기 도서를 아직 불러오지 못했어요. 잠시 후 다시 시도해주세요."
+  },
+  {
+    "path": "/api/library/browse?region=domestic&genre=%EC%86%8C%EC%84%A4",
+    "status": 400,
+    "ms": 182,
+    "message": "도서관 정보나루 인증키가 설정되지 않았습니다. (환경변수 Data4Library__AuthKey 확인)"
+  },
+  {
+    "path": "/api/library/browse?region=foreign&genre=%EC%86%8C%EC%84%A4",
+    "status": 400,
+    "ms": 172,
+    "message": "도서관 정보나루 인증키가 설정되지 않았습니다. (환경변수 Data4Library__AuthKey 확인)"
+  },
+  {
+    "path": "/api/best?tab=genre&genre=%EB%AC%B8%ED%95%99",
+    "status": 503,
+    "ms": 180,
+    "message": "도서관 정보나루 인증키가 설정되지 않았습니다. (환경변수 Data4Library__AuthKey 확인)"
+  },
+  {
+    "path": "/api/auth/login",
+    "status": 404,
+    "authenticated": false,
+    "detail": "별도 재확인: Cannot POST /api/auth/login. 현재 Google 로그인만 지원."
+  }
+]

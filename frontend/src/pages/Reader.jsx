@@ -11,7 +11,6 @@ import ScrollThumb from '../components/ScrollThumb.jsx';
 import OptionMenu from '../components/OptionMenu.jsx';
 import SpoilerReview from '../components/SpoilerReview.jsx';
 import PrivateBookMemo from '../components/PrivateBookMemo.jsx';
-import BookLikeButton from '../components/BookLikeButton.jsx';
 import BookRating, { AverageBookRating, useBookRating } from '../components/BookRating.jsx';
 import { progressOf, statusOf, READING_STATUS_LABELS } from '../readingProgress.js';
 
@@ -43,7 +42,7 @@ function ReaderDescription({ loading, text }) {
   </section>;
 }
 
-export default function Reader({ api, userId, book, setBook, refresh, notify, back, revision: appRevision, backLabel = '← 책장으로' }) {
+export default function Reader({ api, userId, book, setBook, refresh, notify, back, backLabel = '← 책장으로' }) {
   const rating = useBookRating(api, book.bookId);
   const warningPreferenceKey = `bookmarked.skipSpoilerWarning.${userId}`;
   const [skipWarning, setSkipWarning] = useState(() => {
@@ -55,6 +54,7 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
   const [content, setContent] = useState('');
   const [draftScore, setDraftScore] = useState(undefined);
   const submission = useRef(null);
+  const submissionLock = useRef(false);
   const [ratingBusy, setRatingBusy] = useState(false);
   const [order, setOrder] = useState('pageDesc');
   const [revealed, setRevealed] = useState({});
@@ -81,29 +81,6 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
   const reviews = useResource(signal => api.readingReviews(book, signal), [api, book.bookId, book.currentPage, completed, revision]);
   // 책 소개는 책장 데이터에 없어서 ISBN 단건 조회로 가져온다. 실패해도 화면은 그대로 쓸 수 있게 조용히 넘어감
   const isbn13 = book.isbn13?.trim();
-  // 읽고 싶은 책(하트): 책장에 담긴 책도 따로 담고 뺄 수 있음 (undefined = 서버 값, null = 취소함, 숫자 = 담은 bookId)
-  const likes = useResource(signal => api.likes ? api.likes(signal) : Promise.resolve([]), [api, appRevision]);
-  const [likeOverride, setLikeOverride] = useState(undefined);
-  const [liking, setLiking] = useState(false);
-  const serverLikedId = likes.data.find(item => isbn13 ? item.isbn13?.trim() === isbn13 : item.bookId === book.bookId)?.bookId;
-  const likedId = likeOverride === undefined ? serverLikedId : likeOverride ?? undefined;
-  async function toggleLike() {
-    if (liking || likes.loading || likes.error) return;
-    setLiking(true);
-    try {
-      if (likedId !== undefined) {
-        await api.unlike(likedId);
-        setLikeOverride(null);
-        notify('좋아요를 취소했어요');
-      } else {
-        const liked = await api.like(isbn13);
-        setLikeOverride(liked.bookId);
-        notify('읽고 싶은 책에 담았어요');
-      }
-    } catch (e) {
-      notify(e?.message || '좋아요를 처리하지 못했어요. 다시 시도해주세요.', true);
-    } finally { setLiking(false); }
-  }
   const description = useResource(signal => isbn13 && api.lookup
     ? api.lookup(isbn13, signal).then(info => info?.description || '').catch(() => '')
     : Promise.resolve(''), [api, isbn13]);
@@ -198,7 +175,7 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
 
   async function createReview(event) {
     event.preventDefault();
-    if (busy || tooLong) return;
+    if (busy || tooLong || submissionLock.current) return;
     const hasReview = !!content.trim();
     const value = Number(page);
     if (!hasReview && draftScore === undefined) return notify('한줄평 또는 별점을 입력해주세요.', true);
@@ -208,14 +185,14 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
     const payload = { bookId: book.bookId, page: hasReview ? value : null, content: content.trim(), halfStars: draftScore ?? null };
     const signature = JSON.stringify(payload);
     if (submission.current?.signature !== signature) submission.current = { signature, requestId: crypto.randomUUID() };
-    setBusy(true);
+    submissionLock.current = true; setBusy(true);
     try {
       const result = await api.submitReview({ ...payload, requestId: submission.current.requestId });
       rating.setSaved(result.rating);
       setPage(''); setContent(''); setDraftScore(undefined); submission.current = null;
-      setRevision(value => value + 1); refresh(); notify(hasReview ? '한줄평과 평가를 등록했어요.' : '별점을 등록했어요.');
+      setRevision(value => value + 1); refresh(); notify(hasReview ? payload.halfStars !== null ? '한줄평과 별점을 등록했어요.' : '한줄평을 등록했어요.' : '별점을 등록했어요.');
     } catch (e) { notify(e.message, true); }
-    finally { setBusy(false); }
+    finally { submissionLock.current = false; setBusy(false); }
   }
   async function removeRating() {
     if (ratingBusy || busy) return;
@@ -232,9 +209,7 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
         <span className="book-average-rating">{rating.myRating ? `내 별점 ★ ${rating.myRating.toFixed(1)}` : '내 별점 없음'}</span>
       </div>
       <div className="reader-summary">
-        {isbn13 && api.like && <BookLikeButton className="reader-like" title={book.title} pressed={likedId !== undefined}
-          disabled={liking || likes.loading || !!likes.error} onClick={toggleLike} />}
-        <h1 className={`reader-title${isbn13 && api.like ? ' has-like' : ''}`}>{book.title}</h1>
+        <h1 className="reader-title">{book.title}</h1>
         <div className="reader-author">{book.author}</div>
         <div className="reader-average-rating"><AverageBookRating rating={rating.averageRating} /></div>
         {(status || canChangeStatus) && <div className="reader-status-row" ref={statusControl}
@@ -283,7 +258,15 @@ export default function Reader({ api, userId, book, setBook, refresh, notify, ba
         </div>
       </div>
     </div>
-      <div className="book-information"><h2>책 정보</h2><dl><div><dt>저자</dt><dd>{book.author || '정보 없음'}</dd></div><div><dt>출판사</dt><dd>{book.publisher || '정보 없음'}</dd></div><div><dt>ISBN</dt><dd>{book.isbn13 || '정보 없음'}</dd></div><div><dt>총 페이지</dt><dd>{progress.total ?? '정보 없음'}</dd></div></dl></div>
+      <div className="book-information">
+        <h2>책 정보</h2>
+        <dl>
+          <div><dt>저자</dt><dd>{book.author || '정보 없음'}</dd></div>
+          <div><dt>출판사</dt><dd>{book.publisher || '정보 없음'}</dd></div>
+          <div className="book-isbn"><dt>ISBN</dt><dd>{book.isbn13 || '정보 없음'}</dd></div>
+          <div><dt>총 페이지</dt><dd>{progress.total ?? '정보 없음'}</dd></div>
+        </dl>
+      </div>
       <PrivateBookMemo api={api} userId={userId} isbn13={book.isbn13} bookId={book.bookId} totalPages={book.totalPages} /></div>
       <div className="reader-main"><div className="section-card">
         <div className="review-list-toolbar book-list-controls">

@@ -10,6 +10,25 @@ export function Cover({ src, title, className }) {
     : <div className={className} aria-label="표지 없음" />;
 }
 
+export function BookListRow({ book, onOpen, details, feedback, children }) {
+  const info = <span className="book-info">
+    <span className="book-title">{book.title}</span>
+    <span className="book-author book-byline">{[book.author, book.publisher].filter(Boolean).join(' | ')}</span>
+    {details}
+  </span>;
+
+  return <article className="book-card book-list-card">
+    <Cover className="book-cover" src={book.cover} title={book.title} />
+    <div className="book-list-details">
+      {onOpen ? <button type="button" className="book-open book-list-open" aria-label={book.title} onClick={onOpen}>
+        {info}
+      </button> : info}
+      {feedback}
+    </div>
+    <div className="book-actions book-list-actions">{children}</div>
+  </article>;
+}
+
 export function Empty({ children, error = false, onRetry, loading = false }) {
   return <div className={`empty state-panel${error ? ' state-error' : ''}`} role={error ? 'alert' : 'status'} aria-live={error ? 'assertive' : 'polite'} aria-busy={loading}>
     {loading && <span className="state-spinner" aria-hidden="true" />}

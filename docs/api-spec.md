@@ -435,7 +435,7 @@ interface ReactionSummaryDto { reviewId: number; likeCount: number; empathyCount
 | GET | `/api/taste/genres` | - | `200 GenreOptionDto[]` (`BOOK_GENRES` 순서) |
 | GET | `/api/taste/me` | - | `200 TasteProfileDto` |
 | PUT | `/api/taste/me/genres` | `{ genres: string[] }` | `200 TasteProfileDto` |
-| GET | `/api/taste/recommendations?take=10` | - | `200 RecommendationDto[]` |
+| GET | `/api/taste/recommendations?take=10&sort=popular` | - | `200 RecommendationDto[]` |
 
 ```ts
 interface GenreOptionDto { genre: string; bookCount: number; }
@@ -446,13 +446,16 @@ interface TasteProfileDto {
   similarReaderCount: number;                      // 취향이 비슷한 독자 수 (최대 20)
 }
 interface RecommendationDto {
-  bookId: number; title: string; author: string; publisher: string | null; cover: string | null;
+  bookId: number | null; title: string; author: string; publisher: string | null; cover: string | null;
   isbn13: string;        // 책장 추가: POST /api/mybooks { isbn13 }
   totalPages: number; genre: string | null;
-  score: number;         // 0~1, 높은 순으로 정렬됨
-  reasons: string[];     // 예: "관심 장르 '소설/시/희곡'", "취향이 비슷한 독자 2명이 읽은 책", "3명이 읽고 있는 책"
+  score: number;         // 0~1, 앱 이용 통계 기준 점수
+  reasons: string[];     // 예: "월간 인기 3위", "선호 장르 '소설'"
+  shelfCount: number; likeCount: number; reactionCount: number; averageRating: number | null;
 }
 ```
+
+추천 정렬값은 `popular`, `averageRating`, `likeCount`, `shelfCount`다. `genre`를 지정하면 추천 필터에서 고른 장르를 적용한다. 장르가 지정되거나 선호 장르가 있으면 해당 장르에서 정렬하며, 인기순은 최근 90일 도서관 대출 순위와 앱에 등록된 도서를 사용한다. 장르 선택이 없으면 인기순과 별점순은 월간 TOP 50을, 하트순과 책장순은 앱 전체 통계를 기준으로 정렬한다.
 
 ### 7.1 장르
 
@@ -511,3 +514,16 @@ interface RecommendationDto {
 | 6 | 반응 카운트는 응답으로 바로 갱신되지만, 다른 사용자가 누른 반응은 목록을 다시 불러와야 보인다. 화면에 푸시가 필요하면 SSE 추가 검토 | 1.2.4.1, 1.2.4.2 |
 | 7 | 한줄평 조회 API는 요청한 `currentPage`를 그대로 믿음 (내 책장·진행도와 대조하지 않음). 반응 API도 같은 기준으로, 볼 수 있는 한줄평인지 따로 검사하지 않음 | 1.2.4.1 |
 | 8 | 사용자·한줄평 삭제 기능이 생기면 반응 기록은 함께 지워지지만(CASCADE) 카운트는 줄지 않으므로, 그때 카운트 재계산을 같이 넣어야 함 | 1.2.4.1 |
+
+
+## 2026-11-25 프론트 연계 검토
+
+[개인 메모·별점·정보나루·완독/리뷰 검증 및 프론트 전달안](backend-check-2026-11-25.md)을 참고하세요.
+
+- 개인 메모 서버 테이블과 `/api/memos`는 이미 존재하지만 현재 메모 UI·감상 기록 내 메모 이력은 localStorage를 사용합니다. 서버 전환 시 용량 정책·이관 중복 방지·페이지네이션 설계가 먼저 필요합니다.
+- 별점은 사용자/책당 1개, 한줄평은 페이지별 여러 건이어서 현재 API 분리 유지를 권고합니다. 한 화면의 동시 저장이 필요할 경우 문서의 신규 원자적 API 계약을 검토하세요. 제안 API는 구현되지 않았으며 기존 계약은 변경하지 않았습니다.
+- 정보나루 운영 인증키 누락으로 장르·월간 조회가 실패하고 있습니다. 완독/미열람 제한은 독립 DB 검증만 완료했으며 운영 Google 재로그인은 별도 확인이 필요합니다.
+
+## 2026-11-28 UI UX 통합
+
+[통합 계약과 데이터 이관 안내](integration-1128.md)를 기준으로 메모 상세·개인 메모 이력을 서버에 연결하고, `/api/review-submissions` 원자적 등록 API를 구현했습니다. 위의 11월 25일 미구현·localStorage 설명은 당시 상태를 기록한 것입니다. 기존 메모 목록·생성·삭제 API는 유지하고 상태 조회·버전 검증 API를 추가했습니다. 기존 main의 베스트·추천 서버 정렬은 유지합니다.

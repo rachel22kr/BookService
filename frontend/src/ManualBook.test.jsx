@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Search from './pages/Search.jsx';
 
@@ -49,7 +49,7 @@ describe('manual book registration', () => {
     await openForm(actor);
     await fill(actor, filled);
     await actor.click(screen.getByRole('button', { name: '장르 (선택): 선택 안 함' }));
-    await actor.click(screen.getByRole('button', { name: '소설', exact: true }));
+    await actor.click(within(screen.getByRole('form', { name: '도서 직접 등록' })).getByRole('button', { name: '소설' }));
     await actor.click(screen.getByRole('button', { name: '등록하고 책장에 추가' }));
     expect(await screen.findByText('새 책으로 등록했어요. 내 책장에 추가했어요.')).toBeTruthy();
     expect(api.registerBook).toHaveBeenCalledWith({ title: '직접 등록한 책', author: '저자', totalPages: 320, isbn13: '978-89-364-3412-0', publisher: null, genre: '소설' });

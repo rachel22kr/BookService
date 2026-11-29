@@ -43,6 +43,7 @@ async function beginMutation(actor, kind = 'add') {
     await actor.type(screen.getByRole('textbox', { name: '책 제목' }), 'Search{Enter}');
     await actor.click(await screen.findByRole('button', { name: /내 책장에 추가/ }));
   } else if (kind === 'remove') {
+    await actor.click(await screen.findByRole('button', { name: '편집' }));
     await actor.click(screen.getByRole('button', { name: '제거' }));
     await actor.click(screen.getByRole('button', { name: '책장에서 제거' }));
   } else {

@@ -9,8 +9,8 @@ export function compareRatings(a, b) {
   return (Number.isFinite(b) ? b : -1) - (Number.isFinite(a) ? a : -1);
 }
 
-export function AverageBookRating({ rating }) {
-  if (!Number.isFinite(rating)) return <span className="book-average-rating">아직 평가가 없어요.</span>;
+export function AverageBookRating({ rating, fallback = <span className="book-average-rating">아직 평가가 없어요.</span> }) {
+  if (!Number.isFinite(rating)) return fallback;
   return <span className="book-average-rating">평균 <span aria-hidden="true">★</span><span className="sr-only">별점 </span>{rating.toFixed(1)}</span>;
 }
 

@@ -19,7 +19,18 @@ it('shows one month at a time and counts each book by its ID across all months',
   const actor = userEvent.setup();
   expect(screen.getByRole('button', { name: '다음 달' }).disabled).toBe(true);
   expect(screen.queryByText('지난달 감상')).toBeNull();
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  await actor.click(screen.getByRole('button', { name: '편집' }));
+  const all = screen.getByRole('checkbox', { name: '전체 선택' });
+  const toolbar = all.closest('.history-toolbar');
+  expect(toolbar.lastElementChild).toBe(screen.getByRole('button', { name: '편집 완료' }));
+  await actor.click(all);
+  expect(toolbar.firstElementChild.nextElementSibling).toBe(screen.getByRole('button', { name: '선택 삭제 (2)' }));
+  expect(screen.queryByText(/개 선택됨/)).toBeNull();
   await actor.click(screen.getByRole('button', { name: '이전 달' }));
+  expect(all.checked).toBe(false);
+  await actor.click(screen.getByRole('button', { name: '편집 완료' }));
+  expect(screen.queryByRole('checkbox')).toBeNull();
   const september = screen.getByRole('heading', { name: '2026년 9월' }).closest('section');
   expect(within(september).getAllByRole('article')).toHaveLength(1);
   expect(within(september).getByText('지난달 감상')).toBeTruthy();
@@ -117,4 +128,104 @@ it('ignores a previous session response when the authenticated API changes', asy
   expect(previous.mine.mock.calls[0][0].aborted).toBe(true);
   expect(screen.queryByText('감상 1')).toBeNull();
   expect(screen.getAllByRole('article')).toHaveLength(1);
+});
+
+it('shows the account’s server memos by book while keeping browser-only drafts out of history', async () => {
+  const book = { bookId: 10, isbn13: '9780000000019', title: '메모한 책' };
+  const memoKey = `bookmarked.privateMemo.41.${book.isbn13}`;
+  const keys = {
+    [`${memoKey}.saved.v3`]: JSON.stringify([{ id: '1', content: '저장한 메모', page: 12 }]),
+    [`${memoKey}.draft.v2`]: JSON.stringify({ content: '임시저장한 메모' }),
+    'bookmarked.privateMemo.41.book-99.saved': '예전에 저장한 메모',
+    'bookmarked.privateMemo.42.9780000000019.saved': '다른 계정 메모',
+  };
+  for (const [key, value] of Object.entries(keys)) localStorage.setItem(key, value);
+  try {
+    const api = { mine: vi.fn().mockResolvedValue([]), shelf: vi.fn(), memoHistory: vi.fn().mockResolvedValue([
+      {bookKey:'book-10',book,memos:[{id:'1',content:'저장한 메모',page:12}]},
+      {bookKey:'book-99',book:{bookId:99,title:'책장에서 뺀 책'},memos:[{id:'2',content:'예전에 저장한 메모',page:null}]},
+    ]) };
+    const openBook = vi.fn();
+    const actor = userEvent.setup();
+    render(<MyReviews api={api} userId={41} openBook={openBook} />);
+    await screen.findByText('아직 작성한 감상평이 없어요.');
+    expect(screen.queryByText('저장한 메모')).toBeNull();
+    expect(api.shelf).not.toHaveBeenCalled();
+
+    await actor.click(screen.getByRole('button', { name: '개인 메모' }));
+    expect(await screen.findByRole('button', { name: '메모한 책 메모 1개 펼치기' })).toBeTruthy();
+    expect(screen.queryByText('저장한 메모')).toBeNull();
+    await actor.click(screen.getByRole('button', { name: '메모한 책 메모 1개 펼치기' }));
+    await actor.click(screen.getByRole('button', { name: '책장에서 뺀 책 메모 1개 펼치기' }));
+    expect(await screen.findByText('저장한 메모')).toBeTruthy();
+    expect(screen.getByText('12p')).toBeTruthy();
+    expect(screen.getByText('예전에 저장한 메모')).toBeTruthy();
+    expect(screen.getByRole('button',{name:'책장에서 뺀 책'})).toBeTruthy();
+    expect(screen.queryByText('임시저장한 메모')).toBeNull();
+    expect(screen.queryByText('다른 계정 메모')).toBeNull();
+    await actor.click(screen.getByRole('button', { name: '메모한 책' }));
+    expect(openBook).toHaveBeenCalledWith(book);
+
+    await actor.click(screen.getByRole('button', { name: '한줄평', exact: true }));
+    expect(await screen.findByText('아직 작성한 감상평이 없어요.')).toBeTruthy();
+  } finally {
+    for (const key of Object.keys(keys)) localStorage.removeItem(key);
+  }
+});
+
+it('edits only expanded memo selections and persists confirmed single and bulk deletion', async () => {
+  const keptBook = { bookId: 101, title: '첫 번째 책' };
+  const singleBook = { bookId: 102, title: '두 번째 책' };
+  const firstKey = 'bookmarked.privateMemo.88.book-101.saved.v3';
+  const secondKey = 'bookmarked.privateMemo.88.book-102.saved';
+  const otherAccountKey = 'bookmarked.privateMemo.89.book-101.saved';
+  const keys = [firstKey, secondKey, secondKey + '.v3', otherAccountKey];
+  localStorage.setItem(firstKey, JSON.stringify([
+    { id: 'a', content: '선택해서 삭제할 메모' },
+    { id: 'b', content: '또 하나의 저장 메모' },
+  ]));
+  localStorage.setItem(secondKey, '개별 삭제할 예전 메모');
+  localStorage.setItem(otherAccountKey, '다른 계정 메모');
+  try {
+    let groups=[
+      {bookKey:'book-101',book:keptBook,memos:[{id:'1',content:'선택해서 삭제할 메모'},{id:'2',content:'또 하나의 저장 메모'}]},
+      {bookKey:'book-102',book:singleBook,memos:[{id:'3',content:'개별 삭제할 예전 메모'}]},
+    ];
+    const api = { mine: vi.fn().mockResolvedValue([]), memoHistory: vi.fn(async()=>structuredClone(groups)),
+      deleteMemo:vi.fn(async(bookId,id)=>{groups=groups.map(g=>g.book.bookId===bookId?{...g,memos:g.memos.filter(m=>m.id!==id)}:g);}) };
+    const actor = userEvent.setup();
+    render(<MyReviews api={api} userId={88} cache={{ view: 'memos' }} />);
+    await actor.click(await screen.findByRole('button', { name: '첫 번째 책 메모 2개 펼치기' }));
+    await actor.click(screen.getByRole('button', { name: '두 번째 책 메모 1개 펼치기' }));
+    expect(screen.queryByRole('checkbox')).toBeNull();
+
+    await actor.click(screen.getByRole('button', { name: '편집', exact: true }));
+    const all = screen.getByRole('checkbox', { name: '전체 선택' });
+    await actor.click(all);
+    expect(screen.getByRole('button', { name: '선택 삭제 (3)' })).toBeTruthy();
+    await actor.click(screen.getByRole('button', { name: '두 번째 책 메모 1개 접기' }));
+    expect(screen.getByRole('button', { name: '선택 삭제 (2)' })).toBeTruthy();
+    await actor.click(screen.getByRole('button', { name: '두 번째 책 메모 1개 펼치기' }));
+    expect(screen.getByRole('checkbox', { name: '두 번째 책 1번째 메모 선택' }).checked).toBe(false);
+
+    await actor.click(screen.getByRole('button', { name: '선택 삭제 (2)' }));
+    const bulk = screen.getByRole('dialog', { name: '메모 2개를 삭제할까요?' });
+    await actor.click(within(bulk).getByRole('button', { name: '삭제' }));
+    expect(screen.queryByText('선택해서 삭제할 메모')).toBeNull();
+    expect(groups[0].memos).toEqual([]);
+    expect(api.deleteMemo).toHaveBeenCalledWith(101,'1');
+    expect(screen.getByText('개별 삭제할 예전 메모')).toBeTruthy();
+
+    await actor.click(screen.getByRole('button', { name: '두 번째 책 1번째 메모 삭제' }));
+    await actor.click(within(screen.getByRole('dialog', { name: '메모를 삭제할까요?' })).getByRole('button', { name: '취소' }));
+    expect(screen.getByText('개별 삭제할 예전 메모')).toBeTruthy();
+    await actor.click(screen.getByRole('button', { name: '두 번째 책 1번째 메모 삭제' }));
+    await actor.click(within(screen.getByRole('dialog', { name: '메모를 삭제할까요?' })).getByRole('button', { name: '삭제' }));
+    expect(await screen.findByText(/아직 저장한 개인 메모가 없어요/)).toBeTruthy();
+    expect(api.deleteMemo).toHaveBeenCalledWith(102,'3');
+    expect(localStorage.getItem(secondKey)).toBe('개별 삭제할 예전 메모');
+    expect(localStorage.getItem(otherAccountKey)).toBe('다른 계정 메모');
+  } finally {
+    for (const key of keys) localStorage.removeItem(key);
+  }
 });

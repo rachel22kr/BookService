@@ -29,6 +29,11 @@ export default function Profile({ api, user, notify, refresh, openShelfTab, show
       {loading ? <Loading /> : error ? <Empty error onRetry={retry}>{error}</Empty>
         : <GenrePreferences api={api} initialProfile={data[0]} genres={data[1]} notify={notify} refresh={refresh} />}
     </section>
+    <div className="profile-shortcuts profile-install-shortcut">
+      <a href="https://shadow-visitor-91e.notion.site/Notion-423288d867cd80af8d71dd7ce1628a53?source=copy_link">
+        홈 화면에 추가하는 방법 <span aria-hidden="true">→</span>
+      </a>
+    </div>
   </section>;
 }
 

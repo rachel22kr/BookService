@@ -1,44 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ScrollTextarea } from './ScrollThumb.jsx';
-import { Field } from './UI.jsx';
-import { Empty, Loading } from './UI.jsx';
+import { Field, Empty, Loading } from './UI.jsx';
+import { memoBookKey, memoStorageKey, readMemo, readSavedMemos } from '../privateBookMemos.js';
 import { DeleteConfirmation } from './ConfirmationDialog.jsx';
 import thinkingCharacter from '../assets/characters/thinking.png';
 
 export default function PrivateBookMemo({ api, userId, isbn13, bookId, totalPages }) {
-  const bookKey = isbn13?.trim() || (bookId && `book-${bookId}`);
+  const bookKey = memoBookKey({isbn13,bookId});
   if (!userId || !bookKey) return null;
-  const storageKey = `bookmarked.privateMemo.${userId}.${bookKey}`;
+  const storageKey = memoStorageKey(userId,bookKey);
   return <MemoEditor key={storageKey} api={api} bookId={bookId} storageKey={storageKey} totalPages={totalPages} />;
-}
-
-function readMemo(key, legacyKey) {
-  const stored = localStorage.getItem(key);
-  if (stored !== null) {
-    try {
-      const { content, page } = JSON.parse(stored) ?? {};
-      if (typeof content === 'string') return { content, page: Number.isSafeInteger(page) ? String(page) : '' };
-    } catch { /* Try the older text-only memo. */ }
-  }
-  const content = localStorage.getItem(legacyKey);
-  return content === null ? null : { content, page: '' };
-}
-
-function readSavedMemos(listKey, storageKey) {
-  const stored = localStorage.getItem(listKey);
-  if (stored !== null) {
-    try {
-      const entries = JSON.parse(stored);
-      if (Array.isArray(entries)) {
-        return entries.filter(entry => typeof entry?.content === 'string')
-          .map((entry, index) => ({ ...entry, id: entry.id ?? `legacy-${index}` }));
-      }
-    } catch { /* Try the older single saved memo. */ }
-  }
-  const previous = readMemo(`${storageKey}.saved.v2`, `${storageKey}.saved`);
-  return previous?.content.trim()
-    ? [{ id: 'legacy-0', content: previous.content, page: previous.page ? Number(previous.page) : null }]
-    : [];
 }
 
 function MemoEditor({ api, bookId, storageKey, totalPages }) {
@@ -51,9 +22,11 @@ function MemoEditor({ api, bookId, storageKey, totalPages }) {
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [expanded, setExpanded] = useState(true);
+  const panelId = useId();
   const [removingId, setRemovingId] = useState(null);
   const [legacy, setLegacy] = useState(() => {
-    try { return { memos: readSavedMemos(storageKey + '.saved.v3', storageKey), draft: readMemo(storageKey + '.draft.v2', storageKey) }; }
+    try { return { memos: readSavedMemos(storageKey), draft: readMemo(storageKey + '.draft.v2', storageKey) }; }
     catch { return { memos: [], draft: null }; }
   });
   const active = useRef(true);
@@ -66,7 +39,7 @@ function MemoEditor({ api, bookId, storageKey, totalPages }) {
     try {
       const result = await api.memos(bookId, signal);
       if (!active.current || signal?.aborted) return;
-      setState(result); setMemo(display(result.draft)); setDirty(false); setEditing(!!result.draft && result.draft.id !== 'draft' && !result.draft.id.startsWith('legacy-')); pending.current = null;
+      setState(result); setMemo(display(result.draft)); setDirty(false); setEditing(!!result.draft && /^\d+$/.test(result.draft.id)); pending.current = null;
     } catch (e) { if (active.current && !signal?.aborted) setError(e.message); }
     finally { if (active.current && !signal?.aborted) setLoading(false); }
   }
@@ -94,7 +67,7 @@ function MemoEditor({ api, bookId, storageKey, totalPages }) {
     try {
       const result = await api.changeMemo(bookId, { ...body, version: state.version });
       if (!active.current) return false;
-      setState(result); setMessage(success); return true;
+      setState(result); setMessage(success); return result;
     } catch (e) { if (active.current) setMessage(e.message); return false; }
     finally { busyRef.current = false; if (active.current) setBusy(false); }
   }
@@ -112,7 +85,9 @@ function MemoEditor({ api, bookId, storageKey, totalPages }) {
   }
   async function importLegacy() {
     const normalize = (entry, index) => ({ id: 'legacy-' + String(entry.id ?? index).replace(/[^\w-]/g, '-'), content: entry.content, page: entry.page === '' || entry.page == null ? null : Number(entry.page) });
-    if (await mutate({ type: 'import', memos: legacy.memos.map(normalize), draft: legacy.draft ? normalize(legacy.draft, 'draft') : null }, '브라우저 메모를 계정으로 가져왔어요. 기존 브라우저 저장본도 보관했어요.')) {
+    const imported = await mutate({ type: 'import', memos: legacy.memos.map(normalize), draft: legacy.draft ? normalize(legacy.draft, 'draft') : null }, '브라우저 메모를 계정으로 가져왔어요. 기존 브라우저 저장본도 보관했어요.');
+    if (imported) {
+      if (!dirty && !editing && imported.draft) setMemo(display(imported.draft));
       setLegacy({ memos: [], draft: null });
       // Keep the source intact; deterministic legacy IDs make repeated imports safe.
     }
@@ -125,7 +100,9 @@ function MemoEditor({ api, bookId, storageKey, totalPages }) {
       <div><h2 className="memo-title">나만 보는 메모</h2>
         <p className="muted">내 계정에 저장되며 나만 볼 수 있어요.</p></div>
       <img src={thinkingCharacter} alt="" aria-hidden="true" width="58" height="68" loading="lazy" />
+      <button type="button" className="memo-toggle" aria-controls={panelId} aria-expanded={expanded} aria-label={expanded ? '나만 보는 메모 접기' : '나만 보는 메모 펼치기'} onClick={() => setExpanded(v => !v)} />
     </div>
+    <div id={panelId} className="memo-panel" data-collapsed={!expanded}>
     <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       <Field id="private-book-memo-page" label="페이지 (선택)" type="number" min="1" max={totalPages > 0 ? totalPages : undefined} step="1"
         placeholder="쪽수(선택)" value={memo.page} onChange={event => change('page', event.target.value)} />
@@ -159,6 +136,7 @@ function MemoEditor({ api, bookId, storageKey, totalPages }) {
     <button type="button" className="text-link" disabled={busy} onClick={() => {
       if (!dirty || window.confirm('입력한 내용은 먼저 복사해주세요. 최신 메모를 불러올까요?')) load();
     }}>최신 메모 불러오기</button>
+    </div>
     {removingId !== null && <DeleteConfirmation title="메모를 삭제할까요?" cancel={() => setRemovingId(null)} confirm={async () => {
       const id = removingId; setRemovingId(null);
       await mutate({ type: 'delete', id }, '메모를 삭제했어요.');
