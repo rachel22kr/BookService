@@ -2,7 +2,7 @@
 // They cannot verify visual layout or actual PostgreSQL/Aladin connectivity.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App.jsx';
 import { startGoogleLogin } from './oauth.js';
@@ -277,4 +277,22 @@ describe('React migration', () => {
     expect(localStorage.getItem('token')).toBeNull();
     expect(screen.getByText('로그인이 만료되었습니다. 다시 로그인해주세요.')).toBeTruthy();
   });
+});
+
+
+it('keeps an unsaved memo on cancelled menu and browser-back navigation', async () => {
+  session(); const actor = userEvent.setup(); render(<App />);
+  await actor.click(await screen.findByRole('button', {name:/테스트 도서/}));
+  const memo = await screen.findByRole('textbox', {name:'나만 보는 메모'});
+  await actor.type(memo, '저장하지 않은 기록');
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  await actor.click(screen.getByRole('button', {name:'홈',exact:true}));
+  expect(screen.getByRole('textbox', {name:'나만 보는 메모'}).value).toBe('저장하지 않은 기록');
+  act(() => window.history.back());
+  await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(location.hash).toBe('#reader'));
+  expect(screen.getByRole('textbox', {name:'나만 보는 메모'}).value).toBe('저장하지 않은 기록');
+  confirm.mockReturnValue(true);
+  await actor.click(screen.getByRole('button', {name:'홈',exact:true}));
+  expect(await screen.findByRole('heading', {name:/책을 찾고/})).toBeTruthy();
 });

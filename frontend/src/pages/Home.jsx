@@ -8,7 +8,7 @@ import AddShelfButton from '../components/AddShelfButton.jsx';
 import BookLikeButton from '../components/BookLikeButton.jsx';
 import RecommendationTitle from '../components/RecommendationTitle.jsx';
 import TasteSummary from '../components/TasteSummary.jsx';
-import readingCharacter from '../assets/characters/reading-on-book.png';
+import readingCharacter from '../assets/characters/reading-on-book-cutout.png';
 import HomeBookCarousel from '../components/HomeBookCarousel.jsx';
 import { useResource } from '../useResource.js';
 import { progressOf, statusOf } from '../readingProgress.js';

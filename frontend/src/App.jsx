@@ -49,13 +49,30 @@ export default function App() {
   const [revision, setRevision] = useState(0);
   const [message, setMessage] = useState(null);
   const notify = useCallback((text, error = false) => setMessage({ text, error }), []);
-  const navigate = useCallback((next, selected, from) => {
+  const navigationEntry = useRef({ url: location.href, state: window.history.state, index: window.history.state?.bookmarkedIndex ?? 0 });
+  const restoringNavigation = useRef(false);
+  const navigate = useCallback((next, selected, from, checked = false) => {
+    if (!checked && !window.dispatchEvent(new Event('bookmarked:before-navigate', { cancelable: true }))) return;
     const destination = next === 'monthly' ? 'best' : next;
     setPage(destination);
-    window.history.pushState(destination === 'reader' ? { book: publicBook(selected), origin: from } : null, '', `#${destination}`);
+    const index = navigationEntry.current.index + 1;
+    const state = { ...(destination === 'reader' ? { book: publicBook(selected), origin: from } : {}), bookmarkedIndex: index };
+    window.history.pushState(state, '', `#${destination}`);
+    navigationEntry.current = { url: location.href, state, index };
   }, []);
   useEffect(() => {
-    const sync = () => {
+    window.history.replaceState({ ...window.history.state, bookmarkedIndex: navigationEntry.current.index }, '', location.href);
+    navigationEntry.current.state = window.history.state;
+    const sync = event => {
+      if (event.type === 'hashchange' && (restoringNavigation.current || location.href === navigationEntry.current.url)) return;
+      if (restoringNavigation.current) { restoringNavigation.current = false; return; }
+      if (!window.dispatchEvent(new Event('bookmarked:before-navigate', { cancelable: true }))) {
+        const delta = navigationEntry.current.index - (window.history.state?.bookmarkedIndex ?? navigationEntry.current.index);
+        if (delta) { restoringNavigation.current = true; window.history.go(delta); }
+        else window.history.pushState(navigationEntry.current.state, '', navigationEntry.current.url);
+        return;
+      }
+      navigationEntry.current = { url: location.href, state: window.history.state, index: window.history.state?.bookmarkedIndex ?? navigationEntry.current.index };
       if (window.history.state?.book) {
         setBook(window.history.state.book);
         origin.current = window.history.state.origin || 'home';
@@ -78,6 +95,7 @@ export default function App() {
     navigate('auth');
   }, [navigate]);
   const changeSession = useCallback(next => {
+    if (!window.dispatchEvent(new Event('bookmarked:before-navigate', { cancelable: true }))) return;
     sessionVersion.current += 1;
     saveSession(next); setSession(next); setRevision(0); setMessage(null);
     if (next) {
@@ -87,15 +105,15 @@ export default function App() {
       sessionStorage.removeItem('bookmarked.navigation');
       if (target === 'reader' && selected) {
         setBook(publicBook(selected));
-        navigate('reader', selected, origin.current);
-      } else navigate(pages.includes(target) && target !== 'auth' ? target : 'home');
+        navigate('reader', selected, origin.current, true);
+      } else navigate(pages.includes(target) && target !== 'auth' ? target : 'home', undefined, undefined, true);
     } else {
       setBook(null); searchCache.current = {};
       screenCache.current = { shelf: {}, reviews: {}, best: {} };
       returnTo.current = 'shelf';
       sessionStorage.removeItem('bookmarked.returnTo');
       sessionStorage.removeItem('bookmarked.navigation');
-      navigate('auth');
+      navigate('auth', undefined, undefined, true);
     }
   }, [navigate]);
   const expired = useCallback(() => {

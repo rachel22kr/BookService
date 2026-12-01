@@ -21,12 +21,13 @@ beforeEach(() => { localStorage.clear(); sessionStorage.clear(); window.history.
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const callbacks = () => ({ notify: vi.fn(), refresh: vi.fn(), openBook: vi.fn(), requireLogin: vi.fn() });
 
-it('requires saved progress and submits a half-star score only with the form', async () => {
+it('requires saved progress and saves the cover rating independently of reviews', async () => {
   const api = {
     readingReviews: vi.fn().mockResolvedValue([]), spoilerPreviews: vi.fn().mockResolvedValue([]),
     memos: vi.fn().mockResolvedValue({version:0,memos:[],draft:null}),
     bookRating: vi.fn().mockResolvedValue({ averageRating: null, myRating: null }),
-    submitReview: vi.fn().mockResolvedValue({ rating: { averageRating: 3.5, myRating: 3.5 } }),
+    submitReview: vi.fn(),
+    saveBookRating: vi.fn().mockResolvedValue({ averageRating: 3.5, myRating: 3.5 }),
     removeBookRating: vi.fn().mockResolvedValue({ averageRating: null, myRating: null }),
     updatePage: vi.fn().mockResolvedValue({ ...book, currentPage: 10 }),
   };
@@ -35,6 +36,7 @@ it('requires saved progress and submits a half-star score only with the form', a
     return <Reader {...callbacks()} api={api} userId={1} book={activeBook} setBook={setBook} />;
   }
   const actor = userEvent.setup(); render(<ReaderScreen />);
+  await actor.click(screen.getByRole('button', {name:'별점 남기기'}));
   const half = screen.getByRole('button', { name: '3.5점' });
   expect(half.disabled).toBe(true);
   await actor.clear(screen.getByLabelText('현재 읽고 있는 페이지'));
@@ -42,9 +44,12 @@ it('requires saved progress and submits a half-star score only with the form', a
   await actor.click(screen.getByRole('button', { name: /진행도 저장/ }));
   await actor.click(half);
   expect(api.submitReview).not.toHaveBeenCalled();
-  await actor.click(screen.getByRole('button', { name: '등록', exact: true }));
-  expect(api.submitReview).toHaveBeenCalledWith(expect.objectContaining({ bookId: book.bookId, halfStars: 7, content: '', page: null }));
+  expect(api.saveBookRating).not.toHaveBeenCalled();
+  await actor.click(screen.getByRole('button', { name: '별점 저장', exact: true }));
+  expect(api.saveBookRating).toHaveBeenCalledWith(book.bookId, 7);
+  expect(api.submitReview).not.toHaveBeenCalled();
   expect(await screen.findByText('내 별점 ★ 3.5')).toBeTruthy();
+  await actor.click(screen.getByRole('button', {name:'별점 수정'}));
   await actor.click(screen.getByRole('button', { name: '내 별점 삭제' }));
   expect(api.removeBookRating).toHaveBeenCalledWith(book.bookId);
   await screen.findByText('내 별점 없음');
@@ -107,13 +112,12 @@ it('writes reviews without a privacy toggle and offers comment deletion only for
   await waitFor(() => expect(screen.queryByText('내 댓글')).toBeNull());
 });
 
-it('keeps unsaved memo text and page when toggling the memo panel', async () => {
+it('keeps unsaved memo text when toggling the compact memo panel', async () => {
   render(<PrivateBookMemo api={{memos: async () => ({version:0,memos:[],draft:null})}} userId={1} isbn13={book.isbn13} bookId={book.bookId} totalPages={book.totalPages} />);
   const actor = userEvent.setup();
   const content = await screen.findByRole('textbox', { name: '나만 보는 메모' });
-  const page = screen.getByRole('spinbutton', { name: '페이지 (선택)' });
+  expect(screen.queryByRole('spinbutton')).toBeNull();
   await actor.type(content, '아직 저장하지 않은 메모');
-  await actor.type(page, '42');
 
   const toggle = screen.getByRole('button', { name: '나만 보는 메모 접기' });
   const panel = document.getElementById(toggle.getAttribute('aria-controls'));
@@ -125,52 +129,53 @@ it('keeps unsaved memo text and page when toggling the memo panel', async () => 
   expect(toggle.getAttribute('aria-expanded')).toBe('true');
   expect(panel.dataset.collapsed).toBe('false');
   expect(content.value).toBe('아직 저장하지 않은 메모');
-  expect(page.value).toBe('42');
 });
 
-it('imports local memos, stores drafts on the account, and edits and deletes saved memos', async () => {
-  const legacyKey = 'bookmarked.privateMemo.1.' + book.isbn13 + '.saved';
-  localStorage.setItem(legacyKey, '예전 메모');
+it('saves and deletes account memos with a brief confirmation and empty guidance', async () => {
   let state = { version: 0, memos: [], draft: null };
   const api = {
     memos: vi.fn(async () => structuredClone(state)),
     changeMemo: vi.fn(async (_id, body) => {
       expect(body.version).toBe(state.version);
-      if (body.type === 'import') state.memos = body.memos;
-      if (body.type === 'draft') state.draft = body.memo;
-      if (body.type === 'save') { state.memos = [body.memo, ...state.memos.filter(m => m.id !== body.memo.id)]; state.draft = null; }
+      if (body.type === 'save') state.memos = [body.memo, ...state.memos];
       if (body.type === 'delete') state.memos = state.memos.filter(m => m.id !== body.id);
-      state.version++; return structuredClone(state);
+      state.version++;
+      return structuredClone(state);
     }),
   };
-  const props = { api, userId: 1, isbn13: book.isbn13, bookId: book.bookId, totalPages: 100 };
-  const actor = userEvent.setup();
-  const first = render(<PrivateBookMemo {...props} />);
-  await screen.findByRole('textbox', { name: '나만 보는 메모' });
-  await actor.click(screen.getByRole('button', { name: '내 계정으로 가져오기' }));
-  expect(localStorage.getItem(legacyKey)).toBe('예전 메모');
-  await actor.type(screen.getByRole('textbox', { name: '나만 보는 메모' }), '계정 초안');
-  await actor.type(screen.getByLabelText('페이지 (선택)'), '42');
-  await actor.click(screen.getByRole('button', { name: '임시저장' }));
-  first.unmount(); localStorage.clear();
-  const second = render(<PrivateBookMemo {...props} />);
-  const field = await screen.findByRole('textbox', { name: '나만 보는 메모' });
-  expect(field.value).toBe('계정 초안');
-  await actor.click(screen.getByRole('button', { name: '저장', exact: true }));
-  expect(state.memos.map(m => m.content)).toEqual(['계정 초안', '예전 메모']);
-  const item = within(screen.getByRole('list', { name: '저장한 메모' })).getAllByRole('listitem')[0];
-  expect(within(item).getByText('42p')).toBeTruthy();
-  await actor.click(within(item).getByRole('button', { name: '수정' }));
-  await actor.clear(field); await actor.type(field, '수정한 메모');
-  await actor.click(screen.getByRole('button', { name: '수정 저장' }));
-  expect(state.memos).toHaveLength(2);
-  await actor.click(within(screen.getByRole('list', { name: '저장한 메모' })).getAllByRole('button', {name:'삭제'})[0]);
+  const actor = userEvent.setup(); render(<PrivateBookMemo api={api} userId={1} bookId={9} />);
+  const field = await screen.findByRole('textbox', { name:'나만 보는 메모' });
+  expect(screen.getByText('기억하고 싶은 문장을 남겨보세요.')).toBeTruthy();
+  expect(screen.queryByRole('button', {name:'임시저장'})).toBeNull();
+  await actor.type(field, '기억할 문장');
+  await actor.click(screen.getByRole('button', {name:'저장',exact:true}));
+  expect(await screen.findByText('저장했어요.')).toBeTruthy();
+  expect(field.value).toBe('');
+  expect(screen.queryByRole('button', {name:'수정',exact:true})).toBeNull();
+  await actor.click(within(screen.getByRole('list', {name:'저장한 메모'})).getByRole('button', {name:'삭제'}));
   await actor.click(within(screen.getByRole('dialog')).getByRole('button', {name:'삭제'}));
-  expect(state.memos.map(m => m.content)).toEqual(['예전 메모']);
-  second.unmount();
+  await screen.findByText('기억하고 싶은 문장을 남겨보세요.');
+  expect(state.memos).toHaveLength(0);
 });
 
-it('retains memo input on a conflict and offers an explicit latest-version reload', async () => {
+it('confirms navigation and tab close only while memo input is unsaved', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  const actor = userEvent.setup(); render(<PrivateBookMemo api={{memos:async()=>({version:0,memos:[],draft:null})}} userId={1} bookId={9} />);
+  const field = await screen.findByRole('textbox', {name:'나만 보는 메모'});
+  expect(window.dispatchEvent(new Event('bookmarked:before-navigate', {cancelable:true}))).toBe(true);
+  await actor.type(field, '아직 저장 전');
+  expect(window.dispatchEvent(new Event('bookmarked:before-navigate', {cancelable:true}))).toBe(false);
+  const close = new Event('beforeunload', {cancelable:true}); window.dispatchEvent(close);
+  expect(close.defaultPrevented).toBe(true);
+  confirm.mockReturnValue(true);
+  expect(window.dispatchEvent(new Event('bookmarked:before-navigate', {cancelable:true}))).toBe(true);
+  await actor.clear(field);
+  confirm.mockClear();
+  expect(window.dispatchEvent(new Event('bookmarked:before-navigate', {cancelable:true}))).toBe(true);
+  expect(confirm).not.toHaveBeenCalled();
+});
+
+it('retains memo input on a conflict and keeps the simplified interface', async () => {
   const api = { memos: vi.fn().mockResolvedValue({version:1,memos:[],draft:null}), changeMemo: vi.fn().mockRejectedValue(new Error('다른 화면에서 메모가 변경됐어요.')) };
   const actor = userEvent.setup(); render(<PrivateBookMemo api={api} userId={1} bookId={9} />);
   const field = await screen.findByRole('textbox', {name:'나만 보는 메모'});
@@ -178,10 +183,10 @@ it('retains memo input on a conflict and offers an explicit latest-version reloa
   await actor.click(screen.getByRole('button', {name:'저장', exact:true}));
   expect(await screen.findByText('다른 화면에서 메모가 변경됐어요.')).toBeTruthy();
   expect(field.value).toBe('보존할 입력');
-  expect(screen.getByRole('button', {name:'최신 메모 불러오기'})).toBeTruthy();
+  expect(screen.queryByRole('button', {name:'최신 메모 불러오기'})).toBeNull();
 });
 
-it('preserves combined input and reuses the request key after a lost response', async () => {
+it('preserves review input and reuses the request key after a lost response', async () => {
   const api = {
     readingReviews: vi.fn().mockResolvedValue([]), spoilerPreviews: vi.fn().mockResolvedValue([]),
     memos: vi.fn().mockResolvedValue({version:0,memos:[],draft:null}),
@@ -192,13 +197,12 @@ it('preserves combined input and reuses the request key after a lost response', 
   render(<Reader {...props} book={book} userId={1} api={api} />);
   await actor.type(screen.getByLabelText('페이지', {exact:true}), '5');
   await actor.type(screen.getByLabelText('내용'), '함께 저장할 감상');
-  await actor.click(screen.getByRole('button', {name:'4.5점'}));
   await actor.click(screen.getByRole('button', {name:'등록',exact:true}));
   expect(screen.getByLabelText('내용').value).toBe('함께 저장할 감상');
   expect(props.notify).toHaveBeenCalledWith('연결 실패',true);
   await actor.click(screen.getByRole('button', {name:'등록',exact:true}));
   expect(api.submitReview.mock.calls[1][0]).toEqual(api.submitReview.mock.calls[0][0]);
-  expect(api.submitReview.mock.calls[1][0].halfStars).toBe(9);
+  expect(api.submitReview.mock.calls[1][0].halfStars).toBeNull();
   expect(screen.getByLabelText('내용').value).toBe('');
 });
 

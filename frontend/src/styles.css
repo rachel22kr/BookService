@@ -1270,3 +1270,27 @@ html, .review-list-scroll, .search-genre-options, .reading-textarea { scrollbar-
   .hero-character { padding:0 16px 12px; }
   .hero-character img { width:150px; }
 }
+
+/* Compact personal notes and occasional cover rating controls. */
+.private-book-memo.section-card { padding:14px 16px; }
+.private-book-memo .reading-textarea { min-height:80px; height:80px; }
+.private-book-memo .memo-heading > img { display:block; width:44px; height:52px; border-radius:0; }
+.private-book-memo .memo-heading p { margin-top:4px; }
+.private-book-memo .memo-empty { color:var(--muted); margin-top:12px; }
+.private-book-memo .memo-legacy { margin-top:12px; font-size:12px; color:var(--muted); }
+.private-memo-list { padding:0; max-height:240px; overflow:auto; }
+.private-memo-item .btn-danger { background:transparent; color:var(--muted); border-color:transparent; min-height:36px; }
+.private-memo-item .btn-danger:hover { color:#a53434; background:#fff3f0; }
+.cover-rating { display:grid; justify-items:center; gap:4px; width:100%; margin-top:8px; text-align:center; }
+.cover-rating > .text-link { min-height:32px; font-size:12px; }
+.cover-rating-editor { width:100%; max-width:210px; }
+.cover-rating-editor .rating-stars { min-height:44px; }
+.cover-rating-editor .rating-selected-score { display:block; font-size:12px; color:var(--muted); margin:3px 0 8px; }
+.cover-rating-editor > .text-link { display:block; margin:6px auto 0; font-size:12px; min-height:32px; }
+.cover-rating-editor > .muted { font-size:11px; }
+.hero-character img { max-width:270px; }
+@media (max-width:700px) {
+  .private-book-memo .memo-heading > img { display:block; width:38px; height:46px; }
+  .private-book-memo.section-card { padding:12px; }
+  .cover-rating .book-average-rating { font-size:11px; }
+}
