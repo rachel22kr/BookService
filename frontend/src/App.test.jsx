@@ -13,6 +13,7 @@ let calls;
 let current;
 let reviews;
 let shelf;
+let recommendedBooks;
 let failShelf;
 let delaySearch;
 
@@ -25,7 +26,7 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/#shelf');
   sessionStorage.clear();
   localStorage.clear();
-  current = { ...book }; reviews = []; shelf = [current]; calls = []; failShelf = false; delaySearch = null;
+  current = { ...book }; reviews = []; shelf = [current]; recommendedBooks = []; calls = []; failShelf = false; delaySearch = null;
   vi.stubGlobal('fetch', vi.fn(async (path, options = {}) => {
     const body = options.body ? JSON.parse(options.body) : null;
     calls.push({ path, options, body });
@@ -35,6 +36,15 @@ beforeEach(() => {
     if (path === '/api/mybooks' && method === 'GET') return failShelf ? reply(null, 401) : reply(shelf);
     if (path.startsWith('/api/memos/')) return reply({version:0,memos:[],draft:null});
     if (path === '/api/likes' && method === 'GET') return reply([]);
+    if (path === '/api/taste/me') return reply({ preferredGenres: [] });
+    if (path.startsWith('/api/taste/recommendations?')) {
+      return reply(path.includes('sort=averageRating')
+        ? recommendedBooks.toSorted((a, b) => b.averageRating - a.averageRating)
+        : recommendedBooks);
+    }
+    if (path.startsWith('/api/library/lookup?isbn=')) {
+      return reply(recommendedBooks.find(book => path.endsWith(book.isbn13)) ?? null);
+    }
     if (path.startsWith('/api/library/search')) {
       if (delaySearch) return delaySearch;
       return reply([{ title: '검색 도서', author: '검색 작가', isbn13: '9780000000000' }]);
@@ -66,6 +76,31 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('React migration', () => {
+  it.each(['home', 'search'])('restores recommendation options after returning from book details on %s', async page => {
+    recommendedBooks = [
+      { title: '셋 중 첫 책', isbn13: '9780000000001', averageRating: 3, reasons: [] },
+      { title: '별점이 높은 책', isbn13: '9780000000002', averageRating: 5, reasons: [] },
+      { title: '셋 중 마지막 책', isbn13: '9780000000003', averageRating: 2, reasons: [] },
+    ];
+    window.history.replaceState(null, '', `/#${page}`);
+    session(); const actor = userEvent.setup(); const view = render(<App />);
+    const area = within(view.container.querySelector('.recommend'));
+    await actor.click(await area.findByRole('button', { name: '추천 도서 정렬: 인기순' }));
+    await actor.click(within(area.getByRole('group', { name: '추천 도서 정렬' })).getByRole('button', { name: '별점순' }));
+    await actor.click(area.getByText('필터'));
+    await actor.type(area.getByLabelText('평균 별점 (최소)'), '4');
+    await actor.click(await area.findByRole('button', { name: '별점이 높은 책' }));
+    await actor.click(await screen.findByRole('button', { name: '← 이전 화면으로' }));
+
+    const returned = within(view.container.querySelector('.recommend'));
+    expect(returned.getByRole('button', { name: '추천 도서 정렬: 별점순' })).toBeTruthy();
+    expect(returned.getByText('필터 (1)')).toBeTruthy();
+    await returned.findByRole('button', { name: '별점이 높은 책' });
+    expect(returned.queryByRole('button', { name: '셋 중 첫 책' })).toBeNull();
+    expect(calls.filter(call => call.path.startsWith('/api/taste/recommendations?')).at(-1).path)
+      .toContain('sort=averageRating');
+  });
+
   it('fetches current ownership on search reentry and a full app remount', async () => {
     session(); const actor = userEvent.setup();
     const view = render(<App />);

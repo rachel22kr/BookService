@@ -43,7 +43,7 @@ export default function App() {
   const origin = useRef(window.history.state?.origin || savedNavigation()?.origin || 'home');
   const returnTo = useRef(sessionStorage.getItem('bookmarked.returnTo') || 'home');
   const searchCache = useRef(savedNavigation()?.search || {});
-  const screenCache = useRef({ shelf: {}, reviews: {}, best: {} });
+  const screenCache = useRef({ home: {}, searchRecommendations: {}, shelf: {}, reviews: {}, best: {} });
   const [book, setBook] = useState(window.history.state?.book || savedNavigation()?.book || null);
   const bookRef = useRef(book); bookRef.current = book;
   const [revision, setRevision] = useState(0);
@@ -109,7 +109,7 @@ export default function App() {
       } else navigate(pages.includes(target) && target !== 'auth' ? target : 'home', undefined, undefined, true);
     } else {
       setBook(null); searchCache.current = {};
-      screenCache.current = { shelf: {}, reviews: {}, best: {} };
+      screenCache.current = { home: {}, searchRecommendations: {}, shelf: {}, reviews: {}, best: {} };
       returnTo.current = 'shelf';
       sessionStorage.removeItem('bookmarked.returnTo');
       sessionStorage.removeItem('bookmarked.navigation');
@@ -141,9 +141,9 @@ export default function App() {
     <div className="account">{session ? <><span className="avatar" aria-hidden="true">{session.user.name.slice(0, 1)}</span><span className="account-name" title={session.user.email}>{session.user.name} 님</span><button className="account-profile" aria-current={page === 'profile' ? 'page' : undefined} onClick={() => navigate('profile')}>마이페이지</button><button className="logout" onClick={() => changeSession(null)}>로그아웃</button></> : <a href="#auth" onClick={event => { event.preventDefault(); requireLogin(); }}>로그인</a>}</div></header>
     <main className="main" key={session ? `${session.user.id}-${version}` : 'guest'}>
       {page === 'auth' ? <Auth api={api} onLogin={changeSession} /> : privateTitle && !session ? <div className="login-prompt"><h1>{privateTitle}</h1><p>로그인하고 나만의 독서를 이어가세요.</p><button className="btn-primary" onClick={requireLogin}>로그인</button></div> : <>
-        {page === 'home' && <Home {...shared} searchBooks={() => navigate('search')} openShelfTab={openShelfTab} />}
+        {page === 'home' && <Home {...shared} cache={screenCache.current.home} searchBooks={() => navigate('search')} openShelfTab={openShelfTab} />}
         {page === 'shelf' && <Shelf {...shared} cache={screenCache.current.shelf} searchBooks={() => navigate('search')} />}
-        {page === 'search' && <Search {...shared} cache={searchCache.current} />}
+        {page === 'search' && <Search {...shared} cache={searchCache.current} recommendationCache={screenCache.current.searchRecommendations} />}
         {page === 'reader' && book && <BookPreview {...shared} book={book} back={() => navigate(origin.current)} reader={owned => <Reader key={owned.bookId} {...shared} book={owned} userId={session?.user.id} setBook={forSession(setBook)} backLabel={{ search: '← 검색 결과로', home: '← 홈으로', myreviews: '← 감상 기록으로', best: '← 베스트로', monthly: '← 베스트로' }[origin.current]} back={() => navigate(origin.current)} />} />}
         {page === 'best' && <BestBooks {...shared} cache={screenCache.current.best} />}
         {page === 'myreviews' && <MyReviews {...shared} cache={screenCache.current.reviews} />}
